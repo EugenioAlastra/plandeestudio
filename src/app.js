@@ -317,7 +317,8 @@ function lots(pts, req) {
   }).join("")}</div>`;
 }
 const row = (i) => {
-  const t = stOf(i.c), b = t.s === "A" ? (t.nota != null ? fmt(t.nota) : "✓") : SL[t.s];
+  // "A": aprobada sin nota (equivalencia); no entra en el promedio.
+  const t = stOf(i.c), b = t.s === "A" ? (t.nota != null ? fmt(t.nota) : "A") : SL[t.s];
   const meta = [t.on ? "Cursaste: " + t.on : null, i.k || i.c, i.t || null, i.h ? i.h + " hs" : null, i.cr ? i.cr + " cr" : null, i.pts ? fmt(i.pts) + " pts" : null].filter(Boolean).join(" · ");
   const lock = t.s === "P" && inSem(i) && !canCursar(i);
   const ex = t.s !== "A" && t.px && t.px.f && parseD(t.px.f) >= today0() ? ` · <span class="exd">${esc(t.px.k || "Examen")} ${esc(fdate(t.px.f))}</span>` : "";
@@ -646,7 +647,8 @@ function drawEdit() {
   openSheet(`<h3>${esc(i.n)}</h3><div class="code">${esc(i.k || i.c)} · ${where}</div>
   ${i.kind === "sl" ? `<label class="lbl" for="eon">¿Cuál optativa o electiva cursaste?</label><input class="inp" id="eon" maxlength="80" placeholder="Ej.: nombre del espacio" value="${esc(E.on)}">` : ""}
   <span class="lbl">Estado</span><div class="seg">${["P", "C", "R", "A"].map((s) => `<button data-act="es" data-s="${s}" class="${E.s === s ? "on" : ""}">${SL[s]}</button>`).join("")}</div>
-  ${E.s === "A" || E.s === "R" ? `<span class="lbl">${E.s === "A" ? "Nota final" : "Nota de cursado (opcional)"}</span><div class="nchips">${[4, 5, 6, 7, 8, 9, 10].map((n) => `<button data-act="en" data-n="${n}" class="${+E.nota === n ? "on" : ""}">${n}</button>`).join("")}</div>
+  ${E.s === "A" || E.s === "R" ? `<span class="lbl">${E.s === "A" ? "Nota final" : "Nota de cursado (opcional)"}</span><div class="nchips${E.s === "A" ? " eq" : ""}">${[4, 5, 6, 7, 8, 9, 10].map((n) => `<button data-act="en" data-n="${n}" class="${E.nota !== "" && +E.nota === n ? "on" : ""}">${n}</button>`).join("")}${E.s === "A" ? `<button data-act="en" data-n="A" class="${E.nota === "" && E.o === "Equivalencia" ? "on" : ""}" title="Aprobada sin nota (equivalencia)">A</button>` : ""}</div>
+  ${E.s === "A" ? `<p class="hint">${E.nota === "" && E.o === "Equivalencia" ? "Aprobada por equivalencia, sin nota: suma al avance y a las optativas, pero <b>no cuenta para el promedio</b>." : "<b>A</b>: aprobada por equivalencia, sin nota (no cuenta para el promedio)."}</p>` : ""}
   <div class="two" style="margin-top:4px"><div><label class="lbl" for="en">Nota exacta</label><input class="inp" id="en" type="number" min="1" max="10" step="0.01" inputmode="decimal" value="${esc(E.nota)}"></div>
   <div><label class="lbl" for="ef">Fecha</label><input class="inp" id="ef" type="date" value="${esc(E.f)}"></div></div>` : ""}
   ${E.s === "A" ? `<label class="lbl" for="eo">Forma de aprobación</label><select class="inp" id="eo">${["Examen", "Promoción", "Equivalencia", ""].map((o) => `<option value="${o}" ${E.o === o ? "selected" : ""}>${o || "Sin especificar"}</option>`).join("")}</select>` : ""}
@@ -668,7 +670,8 @@ function readForm() {
 function saveEdit() {
   readForm();
   const n = E.nota === "" ? null : +E.nota, err = $("#eerr");
-  if (E.s === "A" && (n == null || Number.isNaN(n) || n < 1 || n > 10)) { err.textContent = "Cargá una nota entre 1 y 10 para marcarla como aprobada."; return; }
+  const sinNota = E.s === "A" && n == null && E.o === "Equivalencia";
+  if (E.s === "A" && !sinNota && (n == null || Number.isNaN(n) || n < 1 || n > 10)) { err.textContent = "Cargá una nota entre 1 y 10, o elegí A si la aprobaste por equivalencia sin nota."; return; }
   if (n != null && (Number.isNaN(n) || n < 1 || n > 10)) { err.textContent = "La nota debe estar entre 1 y 10."; return; }
   const c = E.c, i = BY[c];
   const v = { s: E.s, nota: E.s === "A" || E.s === "R" ? n : null, o: E.s === "A" ? E.o : "", f: E.s === "A" || E.s === "R" ? E.f : "" };
@@ -676,7 +679,7 @@ function saveEdit() {
   if (i.kind === "sl" && E.on.trim()) v.on = E.on.trim().slice(0, 80);
   closeSheet();
   const entry = v.s === "P" && i.kind !== "op" && !v.px && !v.on ? { del: true } : v;
-  setItem(c, entry, `${i.n}: ${SL[v.s].toLowerCase()}${v.s === "A" ? " con " + fmt(v.nota) : ""}${v.px ? " · examen " + fdate(v.px.f) : ""}`);
+  setItem(c, entry, `${i.n}: ${SL[v.s].toLowerCase()}${v.s === "A" ? (v.nota == null ? " por equivalencia (A)" : " con " + fmt(v.nota)) : ""}${v.px ? " · examen " + fdate(v.px.f) : ""}`);
 }
 function openPick() {
   const list = allItems().filter((i) => stOf(i.c).s !== "A");
@@ -725,7 +728,7 @@ document.addEventListener("click", async (e) => {
   else if (a === "pick") openPick();
   else if (a === "close") closeSheet();
   else if (a === "es") { readForm(); E.s = b.dataset.s; if (E.s === "A" && !E.o) E.o = "Examen"; drawEdit(); }
-  else if (a === "en") { readForm(); E.nota = b.dataset.n; drawEdit(); }
+  else if (a === "en") { readForm(); if (b.dataset.n === "A") { E.nota = ""; E.o = "Equivalencia"; } else E.nota = b.dataset.n; drawEdit(); }
   else if (a === "esave") saveEdit();
   else if (a === "rmopt") { const c = E.c; closeSheet(); setItem(c, { del: true }, "Optativa quitada"); }
   else if (a === "addopt") setItem(b.dataset.c, { s: "P", nota: null, o: "", f: "" }, "Agregada a mis optativas");

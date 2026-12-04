@@ -20,7 +20,8 @@ function cleanEntry(e) {
   if (!STATES.has(e.s)) return null;
   let nota = e.nota == null || e.nota === "" ? null : Number(e.nota);
   if (nota != null && (!Number.isFinite(nota) || nota < 1 || nota > 10)) return null;
-  if (e.s === "A" && nota == null) return null;
+  // Aprobada sin nota solo por equivalencia (se muestra como "A" y no entra en el promedio).
+  if (e.s === "A" && nota == null && e.o !== "Equivalencia") return null;
   if (e.s === "P" || e.s === "C") nota = null;
   const out = { s: e.s, nota, o: str(e.o, 20), f: str(e.f, 10), t };
   // Nombre de la optativa/electiva que cursó (Plan 2023).
