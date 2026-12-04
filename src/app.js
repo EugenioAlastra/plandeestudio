@@ -472,9 +472,9 @@ function vInicio() {
     </div></section>`;
   const optRows = (l) => l.map((i) => row(i).replace('<span class="nm">', '<span class="nm"><span class="kt kop">Optativa</span> ')).join("");
   const puedes = disp.length || optOk.length ? `<div class="sec"><h2>Podés cursar</h2><small class="mute">según correlativas</small></div>
-    <section class="card mod pc">${disp.slice(0, 6).map(row).join("")}${disp.length > 6 ? `<a class="note lnk" href="#plan" data-act="go" data-v="plan" data-f="P">Y ${disp.length - 6} obligatoria${disp.length - 6 > 1 ? "s" : ""} más en el plan</a>` : ""}
+    <section class="card mod pc"><div class="pcl">${disp.slice(0, 6).map(row).join("")}</div>${disp.length > 6 ? `<a class="note lnk" href="#plan" data-act="go" data-v="plan" data-f="P">Y ${disp.length - 6} obligatoria${disp.length - 6 > 1 ? "s" : ""} más en el plan</a>` : ""}
     ${optOk.length ? `<details class="optd"${disp.length ? "" : " open"}><summary><span class="kt kop">Optativas</span><span class="st">${optHab.length ? `${optHab.length} habilitada${optHab.length > 1 ? "s" : ""} por tus correlativas` : `${optOk.length} disponible${optOk.length > 1 ? "s" : ""}`}${optLibres && optHab.length ? ` · ${optLibres} sin correlativas` : ""}</span>${I("chev", 16, 2)}</summary>
-      ${optRows(optHab.length ? optHab : optOk.slice(0, 12))}
+      <div class="optl">${optRows(optHab.length ? optHab : optOk.slice(0, 12))}</div>
       ${!SLOT() && optLibres ? `<a class="note lnk" href="#optativas">${optHab.length ? `Ver las ${optLibres} optativas sin correlativas` : `Ver las ${optOk.length} en el catálogo`} ${I("chev", 14, 2)}</a>` : ""}</details>` : ""}</section>` : "";
   return `${showInstall ? `<div class="card banner"><img src="/icons/logo-96.png" alt=""><p><b>Instalá la app</b>Tenela en tu pantalla de inicio como cualquier app.</p><button class="btn" data-act="install" style="min-height:40px;padding:0 14px">Instalar</button><button class="x" data-act="noinstall" aria-label="Cerrar">×</button></div>` : ""}
   <div class="dash"><div class="dcol ca">
@@ -485,7 +485,8 @@ function vInicio() {
   </div><div class="dcol cb">
   <div class="o4">${agWidget()}</div>
   ${alerts.length ? `<div class="o5">${alerts.map((a) => `<button class="card alert" data-act="go" data-v="ingles">${I("warn", 22, 2)}<span>${a} <small>${esc(PLAN.ordCorta)}</small></span></button>`).join("")}</div>` : ""}
-  <button class="btn wide o7" data-act="pick">Registrar nota ${I("arr", 22, 2)}</button>
+  <div class="o7 acc"><button class="btn wide" data-act="pick">Registrar nota ${I("arr", 22, 2)}</button>
+    <div class="qa">${k.aprob ? `<a class="card" href="#compartir">${I("share", 20, 2)}<span>Compartir mi avance</span></a>` : ""}<a class="card" href="#estadisticas">${I("gear", 20, 2)}<span>Estadísticas</span></a><button class="card" data-act="evnew">${I("cal", 20, 2)}<span>Agendar fecha</span></button><a class="card" href="#importar">${I("up", 20, 2)}<span>Importar historia</span></a></div></div>
   </div></div>`;
 }
 
@@ -494,6 +495,16 @@ const cdBox = (d, sm) => `<span class="cd${d <= 3 ? " hot" : ""}${sm ? " sm" : "
 const ktag = (k) => `<span class="kt k${EV_KINDS.indexOf(k)}">${esc(k)}</span>`;
 const pbar = (e) => (e.ts && e.ts.length ? `<span class="pb"><span><i style="width:${(tsDone(e) / e.ts.length) * 100}%"></i></span><em>${isEntrega(e.k) ? "Plan de trabajo" : "Plan de estudio"} ${tsDone(e)}/${e.ts.length}</em></span>` : "");
 const cuando = (e) => fdate(e.f) + (e.h ? " · " + e.h + " hs" : "");
+// Próximos 14 días, con un punto en los días que tienen algo (se ve en la computadora).
+function weekStrip(L) {
+  const t0 = today0(), cells = [];
+  for (let n = 0; n < 14; n++) {
+    const d = addD(t0, n), f = iso(d), evs = L.filter((x) => x.e.f === f);
+    const tip = evs.map((x) => `${x.e.k} · ${evMat(x.e)}`).join(" / ");
+    cells.push(`<span class="wd${n === 0 ? " hoy" : ""}${evs.length ? " ev" : ""}${d.getDay() === 0 || d.getDay() === 6 ? " fin" : ""}"${tip ? ` title="${esc(tip)}"` : ""}><small>${"DLMMJVS"[d.getDay()]}</small><b>${d.getDate()}</b><i></i></span>`);
+  }
+  return `<div class="wk" aria-hidden="true">${cells.join("")}</div>`;
+}
 // Inicio: lo próximo en poco espacio. Tocándolo se abre la agenda completa.
 function agWidget() {
   const L = evUpcoming(), td = todayTasks().filter((t) => !t.ok);
@@ -504,6 +515,7 @@ function agWidget() {
     <div class="agn">${cdBox(a.d)}<span class="nm">${esc(evMat(a.e))}<small>${ktag(a.e.k)} ${a.e.n ? esc(a.e.n) + " · " : ""}${esc(cuando(a.e))}</small>${pbar(a.e)}</span></div>
     ${rest.slice(0, 2).map((x) => `<div class="agm"><span class="dd${x.d <= 3 ? " hot" : ""}">${x.d === 0 ? "Hoy" : x.d === 1 ? "Mañana" : x.d + " días"}</span><span class="mn">${esc(evMat(x.e))}</span><small>${esc(x.e.k)} · ${esc(fcorta(x.e.f))}</small></div>`).join("")}
     ${td.length ? `<div class="agtd">${I("check", 16, 2)}<span><b>Para hoy:</b> ${esc(td[0].x)}${td.length > 1 ? ` <em>y ${td.length - 1} más</em>` : ""}</span></div>` : ""}
+    ${weekStrip(L)}
     <div class="agft">${L.length > 3 ? `${L.length - 3} más · ` : ""}Ver todo ${I("chev", 14, 2)}</div>
   </a>`;
 }
@@ -929,6 +941,7 @@ function vPerfil() {
     <a class="ln" href="#importar"><span>Importar historia académica<small>Cargá tu avance desde el PDF de SIU Guaraní</small></span>${I("chev", 18)}</a>
     <button class="ln" data-act="editperfil"><span>Editar nombre y legajo</span>${I("chev", 18)}</button>
     <button class="ln" data-act="chpass"><span>Cambiar contraseña</span>${I("chev", 18)}</button>
+    <button class="ln" data-act="anim" role="switch" aria-checked="${!animOff()}"><span>Animaciones<small>Movimiento de tarjetas, números y engranajes</small></span><i class="sw${animOff() ? "" : " on"}"></i></button>
     ${standalone() ? "" : `<button class="ln" data-act="install"><span>Instalar la app<small>Agregala a la pantalla de inicio del celular</small></span>${I("chev", 18)}</button>`}
   </section>
   <section class="card set">
@@ -953,9 +966,12 @@ function render(keepFocus) {
   const vw = $("#view");
   // Al entrar a una pantalla: las tarjetas aparecen escalonadas y los números cuentan hasta su valor.
   // Si solo se actualizan los datos (sincronización, guardar), se redibuja sin repetir la animación.
-  const anim = !keepFocus && view !== SHOWN;
+  const anim = !keepFocus && view !== SHOWN, html = fn();
+  // Si la sincronización no cambió nada, no se toca la pantalla (así no se corta ninguna animación).
+  if (keepFocus && view === SHOWN && html === LASTHTML) return;
+  LASTHTML = html;
   vw.classList.remove("enter");
-  vw.innerHTML = fn();
+  vw.innerHTML = html;
   if (anim) { void vw.offsetWidth; vw.classList.add("enter"); countUp(vw); }
   SHOWN = view;
   if (view === "compartir") updateShare();
@@ -964,10 +980,13 @@ function render(keepFocus) {
   $("#nav").innerHTML = `<a class="nbrand" href="#inicio" tabindex="-1"><img src="/icons/logo-96.png" alt="" width="34" height="34">Mi <span>Plan</span></a>` + Object.entries(VIEWS).map(([k, v]) => `<a href="#${k}" class="${k === navOn ? "on" : ""}" ${k === navOn ? 'aria-current="page"' : ""}>${I(v[1], 24, 1.7)}${v[2]}</a>`).join("");
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { /* no aplica */ } } }
 }
-let SHOWN = null;
-const RM = matchMedia("(prefers-reduced-motion: reduce)");
+let SHOWN = null, LASTHTML = "";
+// Animaciones: activadas salvo que el estudiante las apague en Perfil (no depende de la configuración del sistema).
+const animOff = () => { try { return localStorage.getItem("miplan:anim") === "off"; } catch { return false; } };
+const applyAnim = () => document.body.classList.toggle("rm", animOff());
+applyAnim();
 function countUp(root) {
-  if (RM.matches) return;
+  if (animOff()) return;
   root.querySelectorAll("[data-count]").forEach((el) => {
     const to = +el.dataset.count; if (!(to > 0)) return;
     const t0 = performance.now(), dur = 900 + Math.min(600, to * 8);
@@ -1233,6 +1252,7 @@ document.addEventListener("click", async (e) => {
   else if (a === "syncnow") { if (USER) { await flush(); await pull(); } }
   else if (a === "sim") { const v = Math.max(1, Math.min(10, (+SIM || 0) + +b.dataset.d)); SIM = Math.round(v * 10) / 10; $("#tgt").value = SIM; $("#simr").textContent = simText(); }
   else if (a === "editperfil") openPerfil();
+  else if (a === "anim") { try { localStorage.setItem("miplan:anim", animOff() ? "on" : "off"); } catch { /* sin almacenamiento */ } applyAnim(); render(true); toast(animOff() ? "Animaciones desactivadas" : "Animaciones activadas"); }
   else if (a === "chpass") openPass();
   else if (a === "install") {
     if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r && r.outcome === "accepted") toast("¡App instalada!"); render(true); }
