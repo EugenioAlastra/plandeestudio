@@ -20,7 +20,10 @@ function cleanEntry(e) {
   if (nota != null && (!Number.isFinite(nota) || nota < 1 || nota > 10)) return null;
   if (e.s === "A" && nota == null) return null;
   if (e.s === "P" || e.s === "C") nota = null;
-  return { s: e.s, nota, o: str(e.o, 20), f: str(e.f, 10), t };
+  const out = { s: e.s, nota, o: str(e.o, 20), f: str(e.f, 10), t };
+  // Próximo examen (agenda): fecha AAAA-MM-DD y tipo.
+  if (e.px && typeof e.px === "object" && /^\d{4}-\d{2}-\d{2}$/.test(e.px.f || "")) out.px = { f: e.px.f, k: str(e.px.k, 15) };
+  return out;
 }
 
 export default async (req) => {

@@ -18,6 +18,11 @@ const ico = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M9 7h6"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  warn: '<path d="M12 3 2 20h20Z"/><path d="M12 10v4M12 17h.01"/>',
+  key: '<circle cx="8" cy="14" r="4"/><path d="m11 11 9-9M17 5l2 2M15 7l2 2"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.4"/>',
   cap: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/>',
@@ -143,6 +148,65 @@ function stats() {
   };
 }
 
+/* ---------- correlativas (Ord. 110/04 + régimen de la Facultad en plan.json "cor") ---------- */
+const hasCor = () => !!PLAN.cor && Object.keys(PLAN.cor).length > 0;
+const ingBy = (w) => ING.find((i) => i.n.toLowerCase().includes(w));
+function reqsOf(i) {
+  if (i.kind !== "ob") return [];
+  const out = [], cor = (PLAN.cor || {})[i.c] || {};
+  const add = (c, need, ord) => {
+    const t = BY[c]; if (!t) return;
+    const s = stOf(c).s;
+    out.push({ c, n: t.n, need, ord, ok: need === "A" ? s === "A" : s === "A" || s === "R" });
+  };
+  (cor.cr || []).forEach((c) => add(c, "R"));
+  (cor.ca || []).forEach((c) => add(c, "A"));
+  const sem = i.mod + 1, R = PLAN.reglas || {}, it = ingBy("técnico"), ic = ingBy("coloquial");
+  if (it && R.ingTecnicoAntesSem && sem >= R.ingTecnicoAntesSem) add(it.c, "A", true);
+  if (ic && R.ingColoquialAntesSem && sem >= R.ingColoquialAntesSem) add(ic.c, "A", true);
+  return out;
+}
+const rendirOf = (i) => (((PLAN.cor || {})[i.c] || {}).ra || []).filter((c) => BY[c]).map((c) => ({ c, n: BY[c].n, need: "A", ok: stOf(c).s === "A" }));
+const canCursar = (i) => reqsOf(i).every((r) => r.ok);
+const unlocks = (c) => OB.filter((i) => { const k = (PLAN.cor || {})[i.c]; return k && ((k.cr || []).includes(c) || (k.ca || []).includes(c)); });
+
+/* ---------- agenda de exámenes ---------- */
+const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const parseD = (f) => { const [y, m, d] = f.split("-").map(Number); return new Date(y, m - 1, d); };
+const fdate = (f) => parseD(f).toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "short" });
+const enDias = (d) => (d === 0 ? "Hoy" : d === 1 ? "Mañana" : `En ${d} días`);
+function upcoming() {
+  const t0 = today0();
+  return OB.concat(ING, mineItems())
+    .map((i) => ({ i, t: stOf(i.c) }))
+    .filter((x) => x.t.px && x.t.px.f && x.t.s !== "A")
+    .map((x) => ({ i: x.i, px: x.t.px, d: Math.round((parseD(x.t.px.f) - t0) / 864e5) }))
+    .filter((x) => x.d >= 0)
+    .sort((a, b) => a.d - b.d);
+}
+
+/* ---------- horas y simulador ---------- */
+function horas() {
+  const oh = PLAN.optHoras || 60, req = Math.round(PLAN.optPtsReq / 25);
+  const tot = OB.concat(ING).reduce((s, i) => s + (i.h || 0), 0) + req * oh;
+  const apr = OB.concat(ING).filter((i) => stOf(i.c).s === "A").reduce((s, i) => s + (i.h || 0), 0)
+    + Math.min(req, mineItems().filter((i) => stOf(i.c).s === "A").length) * oh;
+  return { tot, apr };
+}
+let SIM = 8;
+function simText() {
+  const k = stats(), sum = k.gr.reduce((a, g) => a + g.n, 0), n = k.gr.length;
+  const rem = OB.concat(ING).filter((i) => stOf(i.c).s !== "A").length + Math.max(0, Math.round(PLAN.optPtsReq / 25) - k.optA);
+  if (!rem) return `Ya aprobaste todo: tu promedio final es ${fmt(k.avg)}.`;
+  const t = +SIM;
+  if (!(t >= 1 && t <= 10)) return "Ingresá un promedio entre 1 y 10.";
+  const need = (t * (n + rem) - sum) / rem;
+  const max = (sum + 10 * rem) / (n + rem);
+  if (need > 10) return `No alcanza ni con 10 en todo: el promedio máximo al que podés llegar es ${fmt(max)}.`;
+  if (need <= 4) return `Lo tenés asegurado: aunque apruebes con 4 las ${rem} que faltan, terminás con ${fmt((sum + 4 * rem) / (n + rem))} o más.`;
+  return `Para recibirte con ${fmt(t)} necesitás promediar ${fmt(need)} en las ${rem} materias que te faltan.`;
+}
+
 /* ---------- piezas visuales ---------- */
 // Engranaje industrial: el aro rojo marca el avance y el piñón rojo indica dónde vas.
 function gearPath(cx, cy, n, ro, ri) {
@@ -169,10 +233,40 @@ function rotor(p) {
   <path d="M84 114V100l8 5v-5l8 5v-5l8 5V88h5v26Z" fill="#f4f5f7"/><rect x="88" y="107" width="4" height="4" fill="#15171b"/><rect x="96" y="107" width="4" height="4" fill="#15171b"/><rect x="104" y="107" width="4" height="4" fill="#15171b"/>
   <g transform="rotate(${(p * 360).toFixed(1)} 100 100)"><g class="spin2"><path d="${gearPath(100, 8, 9, 17, 12)}" fill="url(#redg)" stroke="#ff6a6f" stroke-width="1" stroke-linejoin="round"/><circle cx="100" cy="8" r="5" fill="#15171b"/></g></g></svg>`;
 }
+const wm = () => `<svg class="wm" viewBox="0 0 100 100" aria-hidden="true"><path d="${gearPath(50, 50, 12, 48, 40)}"/><circle cx="50" cy="50" r="16" fill="#121418"/></svg>`;
+function scene() {
+  let teeth = "";
+  for (let i = 0; i < 5; i++) teeth += `l30 -18v18`;
+  const win = [];
+  for (let i = 0; i < 9; i++) win.push(`<rect x="${30 + i * 17}" y="88" width="9" height="11" rx="1.5" fill="${i % 3 === 1 ? "#ff4a50" : "#f4f5f7"}" opacity="${i % 3 === 1 ? 0.8 : 0.18}"/>`);
+  const boxes = [];
+  for (let i = -6; i < 6; i++) boxes.push(`<g transform="translate(${i * 60 + 22} 112)"><rect width="18" height="14" rx="2" fill="${i % 2 ? "#e5242b" : "#8d929a"}"/><path d="M9 0v14" stroke="rgba(0,0,0,.3)" stroke-width="2"/></g>`);
+  const rollers = [];
+  for (let x = 8; x < 360; x += 22) rollers.push(`<circle cx="${x}" cy="131" r="3"/>`);
+  return `<svg class="scene" viewBox="0 0 360 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <g fill="#2a2d33" opacity=".7"><circle cx="218" cy="24" r="9"/><circle cx="230" cy="14" r="7"/><circle cx="244" cy="8" r="5"/></g>
+  <path d="M20 112V80${teeth}V80h30v32Z" fill="#1d2026" stroke="#33373f" stroke-width="1.5" stroke-linejoin="round"/>${win.join("")}
+  <rect x="210" y="34" width="16" height="78" fill="#1d2026" stroke="#33373f" stroke-width="1.5"/><rect x="210" y="42" width="16" height="6" fill="#e5242b"/>
+  <rect x="234" y="78" width="30" height="34" rx="6" fill="#23262c" stroke="#33373f" stroke-width="1.5"/><path d="M234 90h30M234 100h30" stroke="#33373f"/>
+  <g class="rot"><path d="${gearPath(318, 82, 12, 30, 24)}" fill="#8d929a"/><circle cx="318" cy="82" r="9" fill="#121418"/></g>
+  <g class="rotr"><path d="${gearPath(284, 50, 8, 16, 12)}" fill="#e5242b"/><circle cx="284" cy="50" r="5" fill="#121418"/></g>
+  <g class="belt">${boxes.join("")}</g>
+  <rect x="0" y="126" width="360" height="10" rx="5" fill="#15171b" stroke="#3a3e46" stroke-width="1.5"/><g fill="#5c6068">${rollers.join("")}</g>
+  </svg>`;
+}
+function lots(pts, req) {
+  const n = Math.round(req / 25);
+  return `<div class="lots">${Array.from({ length: n }, (_, i) => {
+    const f = Math.max(0, Math.min(1, (pts - i * 25) / 25));
+    return `<div class="lot${f >= 1 ? " full" : ""}" data-tip="Lote ${i + 1}: ${fmt(f * 25)} de 25 pts"><i style="height:${f * 100}%"></i><b class="${f ? "" : "mt"}">${f >= 1 ? "✓" : f ? fmt(f * 25) : "+25"}</b><small>Lote ${i + 1}</small></div>`;
+  }).join("")}</div>`;
+}
 const row = (i) => {
   const t = stOf(i.c), b = t.s === "A" ? (t.nota != null ? fmt(t.nota) : "✓") : SL[t.s];
-  const meta = [i.c, i.t || null, i.y ? i.y + "º año" : null, i.p, i.pts ? fmt(i.pts) + " pts" : null].filter(Boolean).join(" · ");
-  return `<button class="row" data-act="edit" data-c="${esc(i.c)}"><span class="dot ${t.s}"></span><span class="nm">${esc(i.n)}<small>${esc(meta)}${t.s === "A" && t.o ? " · " + esc(t.o) : ""}</small></span><span class="badge ${t.s}">${b}</span></button>`;
+  const meta = [i.c, i.t || null, i.h ? i.h + " hs" : null, i.pts ? fmt(i.pts) + " pts" : null].filter(Boolean).join(" · ");
+  const lock = t.s === "P" && i.kind === "ob" && !canCursar(i);
+  const ex = t.s !== "A" && t.px && t.px.f && parseD(t.px.f) >= today0() ? ` · <span class="exd">${esc(t.px.k || "Examen")} ${esc(fdate(t.px.f))}</span>` : "";
+  return `<button class="row" data-act="edit" data-c="${esc(i.c)}"><span class="dot ${t.s}"></span><span class="nm">${esc(i.n)}<small>${esc(meta)}${t.s === "A" && t.o ? " · " + esc(t.o) : ""}${ex}</small></span>${lock ? `<span class="lk" title="Te faltan correlativas">${I("lock", 16, 2)}</span>` : ""}<span class="badge ${t.s}">${b}</span></button>`;
 };
 const bar = (p) => `<div class="bar"><i style="width:${Math.max(0, Math.min(1, p)) * 100}%"></i></div>`;
 
@@ -181,21 +275,31 @@ function vInicio() {
   const k = stats();
   const pend = PLAN.mods.map((m, mi) => ({ m, items: OB.filter((i) => i.mod === mi && stOf(i.c).s !== "A") })).find((x) => x.items.length);
   const first = nombre().split(" ")[0];
+  const semAct = pend ? PLAN.mods.indexOf(pend.m) + 1 : 11;
+  const it = ingBy("técnico"), ic = ingBy("coloquial"), R = PLAN.reglas || {};
+  const alerts = [];
+  if (it && stOf(it.c).s !== "A" && semAct >= R.ingTecnicoAntesSem - 1) alerts.push(`Acreditá <b>Inglés Técnico</b> antes de empezar el ${R.ingTecnicoAntesSem}º semestre.`);
+  if (ic && stOf(ic.c).s !== "A" && semAct >= R.ingColoquialAntesSem - 1) alerts.push(`Acreditá <b>Inglés Coloquial</b> antes de empezar el ${R.ingColoquialAntesSem}º semestre.`);
+  const up = upcoming().slice(0, 3);
+  const disp = hasCor() ? OB.filter((i) => stOf(i.c).s === "P" && canCursar(i)) : [];
   const showInstall = !standalone() && (installEvt || IOS) && !localStorage.getItem("miplan:noinstall");
   return `${showInstall ? `<div class="card banner"><img src="/icons/logo-96.png" alt=""><p><b>Instalá la app</b>Tenela en tu pantalla de inicio como cualquier app.</p><button class="btn" data-act="install" style="min-height:40px;padding:0 14px">Instalar</button><button class="x" data-act="noinstall" aria-label="Cerrar">×</button></div>` : ""}
   <button class="chip" data-act="go" data-v="perfil">${I("cap", 26, 1.6)}<span><small>${first ? "Hola, " + esc(first) : "Mi carrera"}</small><strong>${esc(PLAN.carrera)}</strong></span></button>
   <section class="card hero"><div><h1>Avance de carrera</h1><div class="big">${Math.round(k.pct * 100)}<small>%</small></div><p>${k.done ? `${fmt(k.done)} de ${k.total} materias` : "Cargá tus notas para ver tu avance"}</p><button class="btn" data-act="go" data-v="plan">Ver plan ${I("arr", 18, 2)}</button></div>${rotor(k.pct)}</section>
   <div class="tiles">
     <button class="card tile on" data-act="go" data-v="plan" data-f="A">${I("check", 30, 1.6)}<b>${k.aprob}</b><span>Aprobadas</span></button>
-    <button class="card tile" data-act="go" data-v="plan" data-f="C">${I("book", 30, 1.6)}<b>${k.enCurso}</b><span>En curso</span></button>
+    <button class="card tile" data-act="go" data-v="plan" data-f="C">${I("gear", 30, 1.6)}<b>${k.enCurso}</b><span>En curso</span></button>
     <button class="card tile" data-act="go" data-v="plan" data-f="P">${I("clock", 30, 1.6)}<b>${k.pend}</b><span>Pendientes</span></button>
   </div>
+  ${alerts.map((a) => `<button class="card alert" data-act="go" data-v="ingles">${I("warn", 22, 2)}<span>${a} <small>Ord. 110/04</small></span></button>`).join("")}
+  ${up.length ? `<div class="sec"><h2>Próximos exámenes</h2><button data-act="pick">Agendar</button></div><section class="card exams">${up.map((x) => `<button class="exr" data-act="edit" data-c="${esc(x.i.c)}"><span class="cd${x.d <= 3 ? " hot" : ""}"><b>${x.d}</b><small>${x.d === 1 ? "día" : "días"}</small></span><span class="nm">${esc(x.i.n)}<small>${esc(x.px.k || "Examen")} · ${esc(fdate(x.px.f))} · ${enDias(x.d)}</small></span></button>`).join("")}</section>` : ""}
+  ${disp.length ? `<div class="sec"><h2>Podés cursar</h2><small style="color:var(--mute)">según correlativas</small></div><section class="card mod">${disp.slice(0, 5).map(row).join("")}${disp.length > 5 ? `<p class="note">Y ${disp.length - 5} más en el plan.</p>` : ""}</section>` : ""}
   <section class="card prog">
     <button class="pr" data-act="go" data-v="plan" data-f="all"><div><span>Materias obligatorias</span><b>${k.oblA} de ${OB.length}</b></div>${bar(k.oblA / OB.length)}</button>
     <button class="pr" data-act="go" data-v="ingles"><div><span>Inglés</span><b>${k.ingA} de ${ING.length}</b></div>${bar(k.ingA / ING.length)}</button>
     <button class="pr" data-act="go" data-v="optativas"><div><span>Optativas</span><b>${fmt(k.pts)} de ${k.req} pts</b></div>${bar(k.pts / k.req)}</button>
   </section>
-  ${pend ? `<button class="card next" data-act="go" data-v="plan" data-f="all"><h3>${esc(pend.m.name)}</h3><span class="sub">${I("pin", 16)} Te falta${pend.items.length > 1 ? "n" : ""} ${pend.items.length} de este semestre</span><ul>${pend.items.slice(0, 5).map((i) => `<li>${esc(i.n)} <span style="color:var(--mute);font-size:12px">· ${SL[stOf(i.c).s]}</span></li>`).join("")}</ul><span class="arrow">${I("chev", 18, 2)}</span></button>` : `<div class="card next"><h3>¡Materias obligatorias completas!</h3></div>`}
+  ${pend ? `<button class="card next" data-act="go" data-v="plan" data-f="all">${wm()}<h3>${esc(pend.m.name)}</h3><span class="sub">${I("pin", 16)} Te falta${pend.items.length > 1 ? "n" : ""} ${pend.items.length} de este semestre</span><ul>${pend.items.slice(0, 5).map((i) => `<li>${esc(i.n)} <span style="color:var(--mute);font-size:12px">· ${SL[stOf(i.c).s]}</span></li>`).join("")}</ul><span class="arrow">${I("chev", 18, 2)}</span></button>` : `<div class="card next">${wm()}<h3>¡Materias obligatorias completas!</h3></div>`}
   <div class="sec"><h2>Rendimiento</h2><a href="#estadisticas">Ver más</a></div>
   <div class="pills">
     <a class="card pill on" href="#estadisticas"><small>Promedio</small><b>${fmt(k.avg)}</b></a>
@@ -225,7 +329,9 @@ function vPlan() {
 
 function vIngles() {
   const k = stats();
-  return `<h1 class="ttl">Inglés</h1><p class="lead">Llevás ${k.ingA} de ${ING.length} niveles aprobados. Son anuales y no dependen del semestre.</p>
+  const R = PLAN.reglas || {};
+  return `<h1 class="ttl">Inglés</h1><p class="lead">Llevás ${k.ingA} de ${ING.length} aprobados. Son competencias a acreditar, de 120 hs cada una.</p>
+  <section class="card rules"><div>${I("key", 20, 2)}<span><b>Inglés Técnico</b>: acreditarlo antes de comenzar el ${R.ingTecnicoAntesSem}º semestre.</span></div><div>${I("key", 20, 2)}<span><b>Inglés Coloquial</b>: acreditarlo antes de comenzar el ${R.ingColoquialAntesSem}º semestre.</span></div><small>Ord. 110/2004-CS y Res. 209/2013-CD</small></section>
   ${bar(k.ingA / ING.length)}
   <section class="card mod" style="margin-top:14px">${ING.map(row).join("")}</section>`;
 }
@@ -236,8 +342,8 @@ function vOpt() {
   const res = OPT.filter((i) => !isMine(i.c) && (OQ.t === "all" || i.t === OQ.t) && (!q || (i.n + " " + i.c).toLowerCase().includes(q)));
   const mine = mineItems(), falta = Math.max(0, k.req - k.pts);
   return `<h1 class="ttl">Optativas</h1><p class="lead">Cada optativa aprobada suma puntos. Necesitás ${k.req} pts para recibirte${falta ? `: te faltan ${fmt(falta)} pts (unas ${Math.ceil(falta / 25)} optativas).` : ". ¡Ya los tenés!"}</p>
-  <div class="mh"><b style="font-size:22px">${fmt(k.pts)} <small style="font-size:14px;color:var(--mute)">de ${k.req} pts</small></b></div>
-  <div class="bar" style="height:10px;margin-bottom:16px"><i style="width:${Math.min(1, k.pts / k.req) * 100}%"></i></div>
+  <div class="mh"><b style="font-size:22px">${fmt(k.pts)} <small style="font-size:14px;color:var(--mute)">de ${k.req} pts</small></b><small>Cada lote = 1 optativa</small></div>
+  ${lots(k.pts, k.req)}
   <section class="card mod"><div class="mh"><h3>Mis optativas</h3><small>${mine.length} elegida${mine.length === 1 ? "" : "s"}</small></div>${mine.length ? mine.map(row).join("") : `<div class="empty">Todavía no elegiste optativas. Buscalas en el catálogo y tocá +.</div>`}</section>
   <div class="sec"><h2>Catálogo</h2><small style="color:var(--mute)">${res.length} disponibles</small></div>
   <input class="search" id="oq" type="search" placeholder="Buscar en ${OPT.length} optativas" value="${esc(OQ.q)}" autocomplete="off">
@@ -256,12 +362,20 @@ function vStats() {
     return { y, p: all.length ? a.length / all.length : 0, a: a.length, t: all.length, avg: g.length ? g.reduce((s, x) => s + x.n, 0) / g.length : null };
   });
   const ex = k.gr.filter((g) => g.o === "Examen").length, pr = k.prom, ot = k.gr.length - ex - pr, tt = Math.max(1, k.gr.length);
+  const hs = horas();
+  const remN = OB.concat(ING).filter((i) => stOf(i.c).s !== "A").length + Math.max(0, Math.round(PLAN.optPtsReq / 25) - k.optA);
+  const maxAvg = k.gr.length + remN ? (k.gr.reduce((a, g) => a + g.n, 0) + 10 * remN) / (k.gr.length + remN) : null;
   const lead = k.gr.length ? `Tu promedio es ${fmt(k.avg)} y la nota más frecuente es ${mode.n}.` : "Cuando cargues notas vas a ver acá tu rendimiento.";
   return `<a class="back" href="#inicio">${I("left", 18)} Inicio</a><h1 class="ttl">Estadísticas</h1><p class="lead">${lead}</p>
   <div class="kpis"><div class="card kpi"><small>Promedio general</small><b>${fmt(k.avg)}</b><span>${k.gr.length} notas</span></div>
   <div class="card kpi"><small>Avance</small><b>${Math.round(k.pct * 100)}%</b><span>${fmt(k.done)} de ${k.total} materias</span></div>
   <div class="card kpi"><small>Te faltan</small><b>${fmt(k.total - k.done)}</b><span>materias para recibirte</span></div>
-  <div class="card kpi"><small>Promocionadas</small><b>${pr}</b><span>${Math.round((pr / tt) * 100)}% de las aprobadas</span></div></div>
+  <div class="card kpi"><small>Promocionadas</small><b>${pr}</b><span>${Math.round((pr / tt) * 100)}% de las aprobadas</span></div>
+  <div class="card kpi"><small>Horas aprobadas</small><b>${hs.apr.toLocaleString("es-AR")}</b><span>de ${hs.tot.toLocaleString("es-AR")} hs del plan</span></div>
+  <div class="card kpi"><small>Promedio máximo posible</small><b>${fmt(maxAvg)}</b><span>si sacás 10 en lo que falta</span></div></div>
+  <section class="card chart sim"><h3>Simulador de promedio</h3><p>¿Con qué promedio querés recibirte?</p>
+  <div class="simrow"><button class="stp" data-act="sim" data-d="-0.5" aria-label="Bajar">−</button><input class="inp" id="tgt" type="number" min="1" max="10" step="0.1" inputmode="decimal" value="${SIM}"><button class="stp" data-act="sim" data-d="0.5" aria-label="Subir">+</button></div>
+  <p id="simr" class="simr">${esc(simText())}</p></section>
   <section class="card chart"><h3>Distribución de notas</h3><p>Cantidad de materias aprobadas con cada nota</p>
   <div class="cols">${buck.map((b) => `<div class="col" data-tip="${b.l.length ? esc(b.l.map((g) => g.i.n).join(", ")) : "Ninguna"}">${b.l.length || ""}<i class="${b.l.length ? "" : "z"}" style="height:${(b.l.length / mx) * 130}px"></i></div>`).join("")}</div>
   <div class="xl">${buck.map((b) => `<span>${b.n === 4 ? "≤4" : b.n}</span>`).join("")}</div></section>
@@ -289,7 +403,7 @@ function vPerfil() {
     <button class="ln red" data-act="wipe" id="wipe"><span>Borrar todas mis notas</span></button>
   </section>
   <button class="btn ghost full" data-act="logout">Cerrar sesión</button>
-  <p class="note">Mi Plan de Estudios · ${esc(PLAN.carrera)} ${esc(PLAN.plan)}</p>`;
+  <p class="note brandnote"><img src="/icons/logo-96.png" alt="" width="22" height="22">Mi Plan de Estudios · ${esc(PLAN.carrera)} ${esc(PLAN.plan)}</p>`;
 }
 
 const VIEWS = { inicio: [vInicio, "home", "Inicio"], plan: [vPlan, "plan", "Plan"], ingles: [vIngles, "lang", "Inglés"], optativas: [vOpt, "opt", "Optativas"], perfil: [vPerfil, "user", "Perfil"] };
@@ -350,7 +464,7 @@ function renderAuth() {
     <button class="btn full" style="margin-top:18px">${up ? "Crear cuenta" : "Ingresar"} ${I("arr", 18, 2)}</button></form>
     ${up ? "" : `<button class="link" data-act="amode" data-m="forgot">¿Olvidaste tu contraseña?</button>`}`;
   }
-  $("#view").innerHTML = `<div class="auth"><div class="brand"><img src="/icons/icon-192.png" alt="Logo"><h1>Mi Plan de Estudios</h1><p>${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</p></div>
+  $("#view").innerHTML = `<div class="auth"><div class="brand"><img src="/icons/icon-192.png" alt="Logo"><h1>Mi Plan de Estudios</h1><p>${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</p></div>${scene()}
   <section class="card authcard">${form}<div class="err" role="alert">${esc(AUTH.err)}</div>${AUTH.msg ? `<div class="ok">${esc(AUTH.msg)}</div>` : ""}</section>
   <p class="note">Tus notas quedan guardadas en tu cuenta y las ves en cualquier dispositivo.</p></div>`;
   $("#nav").innerHTML = "";
@@ -398,24 +512,33 @@ function openSheet(html) { $("#toast").classList.remove("show"); sh.innerHTML = 
 function closeSheet() { ov.classList.remove("open"); E = null; }
 function openEdit(c) {
   const t = stOf(c);
-  E = { c, s: t.s, nota: t.nota ?? "", o: t.o || "", f: t.f || "" };
+  E = { c, s: t.s, nota: t.nota ?? "", o: t.o || "", f: t.f || "", pxf: (t.px && t.px.f) || "", pxk: (t.px && t.px.k) || "Final" };
   drawEdit();
 }
 function drawEdit() {
   const i = BY[E.c];
-  const where = i.kind === "op" ? "Optativa · " + esc(i.t) + " · " + fmt(i.pts) + " pts" : i.kind === "in" ? "Inglés" : esc(PLAN.mods[i.mod].name);
+  const where = i.kind === "op" ? "Optativa · " + esc(i.t) + " · " + fmt(i.pts) + " pts" : i.kind === "in" ? "Inglés · " + i.h + " hs" : esc(PLAN.mods[i.mod].name) + (i.h ? " · " + i.h + " hs" : "");
+  const rq = reqsOf(i), rd = rendirOf(i), un = hasCor() && i.kind !== "op" ? unlocks(i.c) : [];
+  const corHtml = i.kind !== "ob" ? "" : `<span class="lbl">Correlativas para cursar</span>${rq.length ? `<ul class="reqs">${rq.map((r) => `<li class="${r.ok ? "ok" : "no"}">${I(r.ok ? "check" : "lock", 16, 2)}<span>${esc(r.n)} <small>${r.need === "A" ? "aprobada" : "regular"}${r.ord ? " · Ord. 110/04" : ""}</small></span></li>`).join("")}</ul>` : ""}
+    ${!hasCor() ? `<p class="hint">${/introducci/i.test(i.n) ? "No tiene correlativas (Ord. 110/04)." : "El régimen de correlativas de la Facultad todavía no está cargado en la app."}</p>` : !rq.length ? `<p class="hint">No tiene correlativas.</p>` : ""}
+    ${rd.length ? `<span class="lbl">Para rendir el final</span><ul class="reqs">${rd.map((r) => `<li class="${r.ok ? "ok" : "no"}">${I(r.ok ? "check" : "lock", 16, 2)}<span>${esc(r.n)} <small>aprobada</small></span></li>`).join("")}</ul>` : ""}
+    ${un.length ? `<p class="hint">Al regularizarla o aprobarla destrabás <b>${un.length}</b> materia${un.length > 1 ? "s" : ""}: ${un.slice(0, 4).map((u) => esc(u.n)).join(", ")}${un.length > 4 ? "…" : ""}</p>` : ""}`;
   openSheet(`<h3>${esc(i.n)}</h3><div class="code">${esc(i.c)} · ${where}</div>
   <span class="lbl">Estado</span><div class="seg">${["P", "C", "R", "A"].map((s) => `<button data-act="es" data-s="${s}" class="${E.s === s ? "on" : ""}">${SL[s]}</button>`).join("")}</div>
   ${E.s === "A" || E.s === "R" ? `<span class="lbl">${E.s === "A" ? "Nota final" : "Nota de cursado (opcional)"}</span><div class="nchips">${[4, 5, 6, 7, 8, 9, 10].map((n) => `<button data-act="en" data-n="${n}" class="${+E.nota === n ? "on" : ""}">${n}</button>`).join("")}</div>
   <div class="two" style="margin-top:4px"><div><label class="lbl" for="en">Nota exacta</label><input class="inp" id="en" type="number" min="1" max="10" step="0.01" inputmode="decimal" value="${esc(E.nota)}"></div>
   <div><label class="lbl" for="ef">Fecha</label><input class="inp" id="ef" type="date" value="${esc(E.f)}"></div></div>` : ""}
   ${E.s === "A" ? `<label class="lbl" for="eo">Forma de aprobación</label><select class="inp" id="eo">${["Examen", "Promoción", "Equivalencia", ""].map((o) => `<option value="${o}" ${E.o === o ? "selected" : ""}>${o || "Sin especificar"}</option>`).join("")}</select>` : ""}
+  ${E.s !== "A" ? `<span class="lbl">Próximo examen</span><div class="two"><input class="inp" id="epx" type="date" value="${esc(E.pxf)}" aria-label="Fecha del próximo examen"><select class="inp" id="epk" aria-label="Tipo de examen">${["Parcial", "Final", "Recuperatorio", "Entrega", "Coloquio"].map((k) => `<option ${E.pxk === k ? "selected" : ""}>${k}</option>`).join("")}</select></div>` : ""}
+  ${corHtml}
   <div class="err" id="eerr"></div>
   <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="esave">Guardar</button></div>
   ${i.kind === "op" ? `<button class="danger" data-act="rmopt">Quitar de mis optativas</button>` : ""}`);
 }
 function readForm() {
-  const n = $("#en"), f = $("#ef"), o = $("#eo");
+  const n = $("#en"), f = $("#ef"), o = $("#eo"), px = $("#epx"), pk = $("#epk");
+  if (px) E.pxf = px.value;
+  if (pk) E.pxk = pk.value;
   if (n) E.nota = n.value;
   if (f) E.f = f.value;
   if (o) E.o = o.value;
@@ -427,14 +550,15 @@ function saveEdit() {
   if (n != null && (Number.isNaN(n) || n < 1 || n > 10)) { err.textContent = "La nota debe estar entre 1 y 10."; return; }
   const c = E.c, i = BY[c];
   const v = { s: E.s, nota: E.s === "A" || E.s === "R" ? n : null, o: E.s === "A" ? E.o : "", f: E.s === "A" || E.s === "R" ? E.f : "" };
+  if (E.s !== "A" && E.pxf) v.px = { f: E.pxf, k: E.pxk };
   closeSheet();
-  const entry = v.s === "P" && i.kind !== "op" ? { del: true } : v;
-  setItem(c, entry, `${i.n}: ${SL[v.s].toLowerCase()}${v.s === "A" ? " con " + fmt(v.nota) : ""}`);
+  const entry = v.s === "P" && i.kind !== "op" && !v.px ? { del: true } : v;
+  setItem(c, entry, `${i.n}: ${SL[v.s].toLowerCase()}${v.s === "A" ? " con " + fmt(v.nota) : ""}${v.px ? " · examen " + fdate(v.px.f) : ""}`);
 }
 function openPick() {
   const list = OB.concat(ING, mineItems()).filter((i) => stOf(i.c).s !== "A");
   const draw = (q) => list.filter((i) => !q || i.n.toLowerCase().includes(q)).map(row).join("") || `<div class="empty">Nada pendiente con ese nombre.</div>`;
-  openSheet(`<h3>Registrar nota</h3><div class="code">Elegí la materia que aprobaste o empezaste a cursar</div><input class="search" id="pq" type="search" placeholder="Buscar materia" autocomplete="off" style="margin-top:8px"><div id="pl">${draw("")}</div>`);
+  openSheet(`<h3>Elegí la materia</h3><div class="code">Para cargar tu nota, cambiar su estado o agendar un examen</div><input class="search" id="pq" type="search" placeholder="Buscar materia" autocomplete="off" style="margin-top:8px"><div id="pl">${draw("")}</div>`);
   $("#pq").oninput = (e) => { $("#pl").innerHTML = draw(e.target.value.trim().toLowerCase()); };
 }
 function openPerfil() {
@@ -485,6 +609,7 @@ document.addEventListener("click", async (e) => {
   else if (a === "amode") { AUTH.mode = b.dataset.m; AUTH.err = ""; AUTH.msg = ""; renderAuth(); }
   else if (a === "showpw") { const i = document.getElementById(b.dataset.for); i.type = i.type === "password" ? "text" : "password"; b.textContent = i.type === "password" ? "Ver" : "Ocultar"; }
   else if (a === "syncnow") { if (USER) { await flush(); await pull(); } }
+  else if (a === "sim") { const v = Math.max(1, Math.min(10, (+SIM || 0) + +b.dataset.d)); SIM = Math.round(v * 10) / 10; $("#tgt").value = SIM; $("#simr").textContent = simText(); }
   else if (a === "editperfil") openPerfil();
   else if (a === "chpass") openPass();
   else if (a === "install") {
@@ -521,6 +646,7 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("input", (e) => {
   if (e.target.id === "q") { F.q = e.target.value; render(true); }
   else if (e.target.id === "oq") { OQ.q = e.target.value; render(true); }
+  else if (e.target.id === "tgt") { SIM = e.target.value; $("#simr").textContent = simText(); }
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ov.classList.contains("open")) closeSheet(); });
 addEventListener("hashchange", route);
