@@ -144,23 +144,30 @@ function stats() {
 }
 
 /* ---------- piezas visuales ---------- */
-function rotor(p) {
-  const C = 2 * Math.PI * 90, holes = [];
-  for (let k = 0; k < 18; k++) for (let j = 0; j < 3; j++) {
-    const a = ((k * 20 + j * 7) * Math.PI) / 180, r = 50 + j * 9;
-    holes.push(`<circle cx="${(100 + r * Math.cos(a)).toFixed(1)}" cy="${(100 + r * Math.sin(a)).toFixed(1)}" r="2.7"/>`);
+// Engranaje industrial: el aro rojo marca el avance y el piñón rojo indica dónde vas.
+function gearPath(cx, cy, n, ro, ri) {
+  const step = (2 * Math.PI) / n, pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = i * step;
+    for (const [r, d] of [[ri, -0.27], [ro, -0.17], [ro, 0.17], [ri, 0.27]]) pts.push([cx + r * Math.cos(a + d * step), cy + r * Math.sin(a + d * step)]);
   }
-  const lugs = [0, 1, 2, 3, 4].map((k) => { const a = ((k * 72 - 90) * Math.PI) / 180; return `<circle cx="${(100 + 23 * Math.cos(a)).toFixed(1)}" cy="${(100 + 23 * Math.sin(a)).toFixed(1)}" r="4.2" fill="#0b0c0e"/>`; }).join("");
-  return `<svg class="rotor" viewBox="-12 -12 224 224" role="img" aria-label="Avance ${Math.round(p * 100)}%">
-  <defs><radialGradient id="disc" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#e3e5e8"/><stop offset=".55" stop-color="#8d929a"/><stop offset="1" stop-color="#3b3f46"/></radialGradient>
-  <radialGradient id="hat" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#9ea3aa"/><stop offset="1" stop-color="#2e3137"/></radialGradient>
-  <linearGradient id="cal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4a50"/><stop offset="1" stop-color="#8f0d13"/></linearGradient></defs>
-  <circle cx="100" cy="100" r="90" fill="none" stroke="#24272c" stroke-width="10"/>
-  ${p > 0 ? `<circle cx="100" cy="100" r="90" fill="none" stroke="#e5242b" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 100 100)"/>` : ""}
-  <g class="spin"><circle cx="100" cy="100" r="80" fill="url(#disc)"/><circle cx="100" cy="100" r="80" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1"/>
-  <g fill="#15171a">${holes.join("")}</g><circle cx="100" cy="100" r="38" fill="url(#hat)" stroke="#1a1c20" stroke-width="2"/>${lugs}
-  <circle cx="100" cy="100" r="12" fill="#0b0c0e" stroke="#5c6068" stroke-width="2"/></g>
-  <g transform="rotate(${(p * 360).toFixed(1)} 100 100)"><rect x="86" y="-8" width="28" height="36" rx="9" fill="url(#cal)" stroke="#ff6a6f" stroke-width="1"/><rect x="91" y="-3" width="4" height="26" rx="2" fill="rgba(255,255,255,.35)"/></g></svg>`;
+  return "M" + pts.map((q) => q[0].toFixed(1) + " " + q[1].toFixed(1)).join("L") + "Z";
+}
+function rotor(p) {
+  const C = 2 * Math.PI * 92;
+  const holes = [0, 1, 2, 3, 4, 5].map((k) => { const a = ((k * 60 + 30) * Math.PI) / 180; return `<circle cx="${(100 + 44 * Math.cos(a)).toFixed(1)}" cy="${(100 + 44 * Math.sin(a)).toFixed(1)}" r="10"/>`; }).join("");
+  return `<svg class="rotor" viewBox="-14 -14 228 228" role="img" aria-label="Avance de carrera ${Math.round(p * 100)}%">
+  <defs><radialGradient id="steel" cx="38%" cy="32%" r="80%"><stop offset="0" stop-color="#eef0f3"/><stop offset=".5" stop-color="#9aa0a8"/><stop offset="1" stop-color="#454a52"/></radialGradient>
+  <radialGradient id="hubg" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#3a3e46"/><stop offset="1" stop-color="#121418"/></radialGradient>
+  <linearGradient id="redg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4a50"/><stop offset="1" stop-color="#9a0e14"/></linearGradient></defs>
+  <circle cx="100" cy="100" r="92" fill="none" stroke="#24272c" stroke-width="9"/>
+  ${p > 0 ? `<circle cx="100" cy="100" r="92" fill="none" stroke="#e5242b" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 100 100)"/>` : ""}
+  <g class="spin"><path d="${gearPath(100, 100, 14, 82, 70)}" fill="url(#steel)" stroke="#2b2f35" stroke-width="1.5" stroke-linejoin="round"/>
+  <circle cx="100" cy="100" r="62" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="3"/>
+  <g fill="#15171b">${holes}</g></g>
+  <circle cx="100" cy="100" r="29" fill="url(#hubg)" stroke="#5c6068" stroke-width="2"/>
+  <path d="M84 114V100l8 5v-5l8 5v-5l8 5V88h5v26Z" fill="#f4f5f7"/><rect x="88" y="107" width="4" height="4" fill="#15171b"/><rect x="96" y="107" width="4" height="4" fill="#15171b"/><rect x="104" y="107" width="4" height="4" fill="#15171b"/>
+  <g transform="rotate(${(p * 360).toFixed(1)} 100 100)"><g class="spin2"><path d="${gearPath(100, 8, 9, 17, 12)}" fill="url(#redg)" stroke="#ff6a6f" stroke-width="1" stroke-linejoin="round"/><circle cx="100" cy="8" r="5" fill="#15171b"/></g></g></svg>`;
 }
 const row = (i) => {
   const t = stOf(i.c), b = t.s === "A" ? (t.nota != null ? fmt(t.nota) : "✓") : SL[t.s];
