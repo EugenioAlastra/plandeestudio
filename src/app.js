@@ -5,6 +5,7 @@ import {
   updateUser, refreshSession, onAuthChange,
 } from "@netlify/identity";
 import { pdfLines, parseHistoria, resumir, normName } from "./historia.js";
+import { drawCard, FORMATOS } from "./share.js";
 
 /* ---------- utilidades ---------- */
 const $ = (s) => document.querySelector(s);
@@ -32,6 +33,7 @@ const ico = {
   left: '<path d="m15 6-6 6 6 6"/>',
   up: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 14.5l3-3 3 3"/>',
   dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
 };
 const I = (n, s = 24, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ico[n]}</svg>`;
 
@@ -369,6 +371,7 @@ function vInicio() {
     <button class="card tile" data-act="go" data-v="plan" data-f="C">${I("gear", 30, 1.6)}<b>${k.enCurso}</b><span>En curso</span></button>
     <button class="card tile" data-act="go" data-v="plan" data-f="P">${I("clock", 30, 1.6)}<b>${k.pend}</b><span>Pendientes</span></button>
   </div>
+  ${k.aprob ? `<a class="card shr" href="#compartir">${I("share", 24, 1.9)}<span><b>Presumí tu avance</b>Armá una imagen para historias, WhatsApp o la compu</span>${I("chev", 18, 2)}</a>` : ""}
   ${alerts.map((a) => `<button class="card alert" data-act="go" data-v="ingles">${I("warn", 22, 2)}<span>${a} <small>${esc(PLAN.ordCorta)}</small></span></button>`).join("")}
   ${up.length ? `<div class="sec"><h2>Próximos exámenes</h2><button data-act="pick">Agendar</button></div><section class="card exams">${up.map((x) => `<button class="exr" data-act="edit" data-c="${esc(x.i.c)}"><span class="cd${x.d <= 3 ? " hot" : ""}"><b>${x.d}</b><small>${x.d === 1 ? "día" : "días"}</small></span><span class="nm">${esc(x.i.n)}<small>${esc(x.px.k || "Examen")} · ${esc(fdate(x.px.f))} · ${enDias(x.d)}</small></span></button>`).join("")}</section>` : ""}
   ${disp.length ? `<div class="sec"><h2>Podés cursar</h2><small style="color:var(--mute)">según correlativas</small></div><section class="card mod">${disp.slice(0, 5).map(row).join("")}${disp.length > 5 ? `<p class="note">Y ${disp.length - 5} más en el plan.</p>` : ""}</section>` : ""}
@@ -528,8 +531,11 @@ async function readHistoria(file) {
   if (file.size > 15e6) { IMP = { st: "err", msg: "El archivo es muy grande. Tiene que ser el PDF de la historia académica." }; render(); return; }
   IMP = { st: "busy", fname: file.name }; render();
   try {
+    const data = new Uint8Array(await file.arrayBuffer());
+    // SIU Guaraní lo descarga sin ".pdf": se reconoce por el contenido (empieza con "%PDF-"), no por el nombre.
+    if (String.fromCharCode(...data.subarray(0, 1024)).indexOf("%PDF-") < 0) throw Object.assign(new Error("no pdf"), { user: "Ese archivo no es un PDF. Elegí la historia académica que descargaste de SIU Guaraní." });
     const pdfjs = await loadPdfjs();
-    const h = parseHistoria(await pdfLines(pdfjs, new Uint8Array(await file.arrayBuffer())));
+    const h = parseHistoria(await pdfLines(pdfjs, data));
     if (!h.filas.length) throw Object.assign(new Error("vacío"), { user: "No encontramos materias en ese PDF. ¿Es la Historia académica descargada de SIU Guaraní?" });
     IMP = { st: "prev", off: new Set(), fname: file.name, alumno: h.alumno, total: resumir(h.filas).length, ...planMatch(resumir(h.filas)) };
   } catch (e) {
@@ -560,7 +566,7 @@ function pdfBar() {
 }
 function vImport() {
   const back = `<a class="back" href="#perfil">${I("left", 18)} Perfil</a><h1 class="ttl">Importar historia académica</h1>`;
-  const pick = (txt, ghost) => `<label class="btn full${ghost ? " ghost" : ""}" for="hfile">${I("up", 20, 2)} ${txt}</label><input type="file" id="hfile" accept="application/pdf,.pdf" hidden>`;
+  const pick = (txt, ghost) => `<label class="btn full${ghost ? " ghost" : ""}" for="hfile">${I("up", 20, 2)} ${txt}</label><input type="file" id="hfile" hidden>`;
   if (IMP && IMP.st === "busy") return `${back}<section class="card empty">Leyendo ${esc(IMP.fname || "el PDF")}…</section>`;
   if (IMP && IMP.st === "prev") {
     const cnt = { A: 0, R: 0, C: 0 };
@@ -577,14 +583,124 @@ function vImport() {
     ["Entrá a <b>SIU Guaraní</b> con tu usuario y contraseña.", ""],
     ["Abrí tu <b>Historia académica</b> (menú <b>Reportes</b>) y generala en <b>PDF</b>.", ""],
     ["Con el PDF abierto, tocá el botón de <b>descarga</b> que está arriba a la derecha.", pdfBar()],
-    ["Tocá <b>Guardar</b>. Queda en <b>Descargas</b> como <i>historia_academica.pdf</i>. En el celular suele descargarse directo.", ""],
-    ["Volvé acá, tocá <b>Elegir PDF</b> y seleccioná ese archivo.", ""],
+    ["Tocá <b>Guardar</b>. Queda en <b>Descargas</b> como <i>historia_academica</i>. Puede que se guarde <b>sin el “.pdf”</b> en el nombre: no importa, la app lo reconoce igual. En el celular suele descargarse directo.", ""],
+    ["Volvé acá, tocá <b>Elegir archivo</b> y seleccioná <i>historia_academica</i> (buscalo en <b>Descargas</b>).", ""],
   ];
   return `${back}<p class="lead">Cargá lo que ya cursaste sin tipear materia por materia. Después solo vas a cargar lo nuevo (o podés volver a importar un PDF actualizado).</p>
   ${IMP && IMP.st === "err" ? `<div class="card alert" role="alert">${I("warn", 22, 2)}<span>${esc(IMP.msg)}</span></div>` : ""}
   <section class="card steps"><h3>Cómo descargar tu historia académica</h3><ol>${steps.map(([t, x], n) => `<li><span class="sn">${n + 1}</span><div>${t}${x}</div></li>`).join("")}</ol></section>
-  ${pick("Elegir PDF")}
+  ${pick("Elegir archivo")}
   <p class="note">${I("lock", 13, 2)} El PDF se lee en tu dispositivo y no se sube a ningún lado. Solo se guardan las notas que confirmes.</p>`;
+}
+
+/* ---------- compartir el progreso ---------- */
+const SH = { t: "progreso", f: "story", code: null, name: true };
+let SHB = null, SHURL = null, SHTOK = 0;
+const BADGE = {
+  cap: ["M2 9l10-5 10 5-10 5z", "M6 11v5c3 2.5 9 2.5 12 0v-5"],
+  flag: ["M6 21V4", "M6 4h11l-2.5 4 2.5 4H6"],
+  star: ["M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"],
+  trophy: ["M8 4h8v5a4 4 0 0 1-8 0z", "M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4", "M12 13v4M9 20h6"],
+  bolt: ["M13 3 5 14h6l-1 7 8-11h-6z"],
+  check: ["M5 12.5l4.5 4.5L19 7.5"],
+  lang: ["M4 5h16v11H9l-5 4z", "M8 9h8M8 12h5"],
+  plus: ["M12 5v14M5 12h14"],
+  cal: ["M4 6h16v14H4z", "M4 10h16M9 3v5M15 3v5"],
+};
+function logros() {
+  const k = stats(), L = [], pct = k.pct;
+  if (pct >= 1) L.push({ icon: "cap", label: "¡Me recibí!" });
+  else if (pct >= 0.75) L.push({ icon: "flag", label: "Recta final" });
+  else if (pct >= 0.5) L.push({ icon: "flag", label: "Mitad de carrera" });
+  else if (pct >= 0.25) L.push({ icon: "flag", label: "25% de la carrera" });
+  let yrs = 0;
+  for (let y = 1; y <= 5; y++) { const all = OB.filter((i) => i.y === y); if (all.length && all.every((i) => stOf(i.c).s === "A")) yrs = y; else break; }
+  if (yrs) L.push({ icon: "cal", label: yrs === 1 ? "1º año completo" : `${yrs} años completos` });
+  if (k.gr.length >= 5 && k.avg >= 9) L.push({ icon: "star", label: "Promedio 9+" });
+  else if (k.gr.length >= 5 && k.avg >= 8) L.push({ icon: "star", label: "Promedio 8+" });
+  const tens = k.gr.filter((g) => g.n === 10).length;
+  if (tens) L.push({ icon: "trophy", label: tens === 1 ? "Un 10" : `${tens} dieces` });
+  if (k.prom >= 3) L.push({ icon: "bolt", label: `${k.prom} promociones` });
+  if (ING.length && ING.every((i) => stOf(i.c).s === "A")) L.push({ icon: "lang", label: "Inglés acreditado" });
+  if (k.pts >= k.req) L.push({ icon: "plus", label: "Optativas completas" });
+  if (k.aprob >= 10) L.push({ icon: "check", label: `${Math.floor(k.aprob / 10) * 10}+ aprobadas` });
+  return L;
+}
+const aprobadasList = () => allItems().filter((i) => stOf(i.c).s === "A").sort((a, b) => (stOf(b.c).f || "").localeCompare(stOf(a.c).f || "") || a.n.localeCompare(b.n));
+function shareData() {
+  const k = stats(), pct = Math.round(k.pct * 100), falta = Math.max(0, Math.ceil(k.total - k.done - 1e-9)), u = unid();
+  const card = { nombre: SH.name ? nombre().slice(0, 32) : "", carrera: "Ingeniería Industrial · UNCuyo" };
+  const st3 = [["Avance", pct + "%"], ["Aprobadas", String(k.aprob)], ["Promedio", fmt(k.avg)]];
+  const link = "\nSeguí tu carrera con Mi Plan: https://mi-plan-de-estudios.netlify.app";
+  if (SH.t === "materia") {
+    const list = aprobadasList(), i = BY[SH.code] && stOf(SH.code).s === "A" ? BY[SH.code] : list[0];
+    if (!i) return null;
+    const t = stOf(i.c), nm = t.on && i.kind === "sl" ? t.on : i.n;
+    Object.assign(card, { kicker: t.o === "Promoción" ? "¡Promocioné!" : "¡Aprobé!", title: nm,
+      sub: [t.o, t.f ? fdmy(t.f) : "", PLAN.plan].filter(Boolean).join(" · "),
+      graphic: { type: "nota", center: t.nota == null ? "A" : fmt(t.nota), centerSub: t.nota == null ? "equivalencia" : "nota" }, stats: st3 });
+    return { card, code: i.c, text: `¡Aprobé ${nm}${t.nota != null ? " con " + fmt(t.nota) : ""}! 🎉` + link, file: "aprobada" };
+  }
+  if (SH.t === "falta") {
+    Object.assign(card, { kicker: falta === 0 ? "¡Lo logré!" : pct >= 50 ? "La recta final" : "Paso a paso",
+      title: falta === 0 ? "¡Me recibí de Ingeniero/a Industrial!" : falta <= 10 ? "¡Me falta muy poco!" : "Cada vez falta menos",
+      sub: falta === 0 ? "Ingeniería Industrial · UNCuyo" : `para recibirme de Ingeniería Industrial`,
+      graphic: { type: "ring", p: k.pct, center: String(falta), centerSub: falta === 1 ? (u === "espacios" ? "espacio" : "materia") : u },
+      stats: [["Avance", pct + "%"], ["Aprobadas", String(k.aprob)], ["Promedio", fmt(k.avg)]] });
+    return { card, text: (falta === 0 ? "¡Me recibí de Ingeniería Industrial! 🎓" : `¡Me faltan solo ${falta} ${falta === 1 ? (u === "espacios" ? "espacio" : "materia") : u} para recibirme! 🎓`) + link, file: "me-falta" };
+  }
+  if (SH.t === "logros") {
+    const L = logros();
+    Object.assign(card, { kicker: "Mis logros", title: L.length ? (L.length === 1 ? "¡Mi primer logro!" : `${L.length} logros desbloqueados`) : "¡Recién empiezo!",
+      sub: "Ingeniería Industrial · UNCuyo", graphic: L.length ? { type: "badges", list: L } : { type: "ring", p: k.pct, center: pct + "%", centerSub: "de la carrera" }, stats: st3 });
+    return { card, text: "Mis logros en Ingeniería Industrial 🏆" + link, file: "logros" };
+  }
+  Object.assign(card, { kicker: "Mi avance en la carrera", title: k.aprob === 1 ? "¡Ya aprobé mi primera materia!" : `¡Ya aprobé ${k.aprob} ${u === "espacios" ? "espacios" : "materias"}!`,
+    sub: `Ingeniería Industrial · UNCuyo · ${PLAN.plan}`, graphic: { type: "ring", p: k.pct, center: pct + "%", centerSub: "de la carrera" },
+    stats: [["Promedio", fmt(k.avg)], ["Promociones", String(k.prom)], ["Me faltan", String(falta)]] });
+  return { card, text: `¡Llevo el ${pct}% de Ingeniería Industrial! 💪` + link, file: "progreso" };
+}
+async function updateShare() {
+  const tok = ++SHTOK, d = shareData(), img = $("#shimg");
+  if (!d || !img) return;
+  const cv = document.createElement("canvas");
+  await drawCard(cv, SH.f, d.card, BADGE);
+  const blob = await new Promise((r) => cv.toBlob(r, "image/png"));
+  if (tok !== SHTOK || !blob) return;
+  if (SHURL) URL.revokeObjectURL(SHURL);
+  SHB = blob; SHURL = URL.createObjectURL(blob);
+  const el = $("#shimg"); if (el) { el.src = SHURL; el.closest(".shprev").classList.remove("busy"); }
+}
+const shName = () => { const d = shareData(); return `mi-plan-${d ? d.file : "progreso"}-${FORMATOS[SH.f].nombre.toLowerCase()}.png`; };
+function downloadShare() {
+  if (!SHURL) return;
+  const a = document.createElement("a"); a.href = SHURL; a.download = shName(); document.body.appendChild(a); a.click(); a.remove();
+  toast("Imagen descargada");
+}
+async function doShare() {
+  if (!SHB) return;
+  const d = shareData(), file = new File([SHB], shName(), { type: "image/png" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], text: d.text }); } catch (e) { if (e && e.name !== "AbortError") toast("No se pudo compartir"); }
+  } else {
+    downloadShare();
+    try { await navigator.clipboard.writeText(d.text); toast("Imagen descargada y texto copiado: pegalo en WhatsApp junto con la imagen"); } catch { /* sin portapapeles */ }
+  }
+}
+function vShare() {
+  const tps = [["progreso", "Mi avance"], ["materia", "Aprobé una materia"], ["logros", "Mis logros"], ["falta", "Lo que me falta"]];
+  const ap = aprobadasList();
+  if (SH.t === "materia" && (!SH.code || stOf(SH.code).s !== "A") && ap[0]) SH.code = ap[0].c;
+  const sel = SH.t === "materia" ? (ap.length ? `<label class="lbl" for="shmatsel">Materia</label><select class="inp" id="shmatsel">${ap.map((i) => `<option value="${esc(i.c)}" ${i.c === SH.code ? "selected" : ""}>${esc(stOf(i.c).on && i.kind === "sl" ? stOf(i.c).on : i.n)}${stOf(i.c).nota != null ? " · " + fmt(stOf(i.c).nota) : " · A"}</option>`).join("")}</select>` : `<div class="card empty">Todavía no tenés materias aprobadas para presumir.</div>`) : "";
+  const F = FORMATOS[SH.f];
+  return `<a class="back" href="#inicio">${I("left", 18)} Inicio</a><h1 class="ttl">Compartí tu progreso</h1><p class="lead">Elegí qué querés presumir y en qué formato. La imagen se arma en tu dispositivo.</p>
+  <div class="filters">${tps.map(([v, l]) => `<button class="f${SH.t === v ? " on" : ""}" data-act="sht" data-t="${v}">${l}</button>`).join("")}</div>
+  ${sel}
+  <div class="seg three shfmt">${Object.entries(FORMATOS).map(([key, f]) => `<button data-act="shf" data-f="${key}" class="${SH.f === key ? "on" : ""}"><b>${f.nombre}</b><small>${f.sub}</small></button>`).join("")}</div>
+  <div class="shprev ${SH.f} busy"><img id="shimg" alt="Vista previa de la imagen (${F.w}×${F.h})"></div>
+  <label class="tgl"><input type="checkbox" id="shname" ${SH.name ? "checked" : ""}><span>Mostrar mi nombre</span></label>
+  <div class="sbtn"><button class="btn ghost" data-act="shdl">${I("dl", 18, 2)} Descargar</button><button class="btn" data-act="shshare">${I("share", 18, 2)} Compartir</button></div>
+  <p class="note">En el celular, <b>Compartir</b> abre WhatsApp, Instagram y tus otras apps. En la compu, descargá la imagen (${F.w}×${F.h}) y adjuntala donde quieras.</p>`;
 }
 
 function vPerfil() {
@@ -609,7 +725,7 @@ function vPerfil() {
 }
 
 const VIEWS = { inicio: [vInicio, "home", "Inicio"], plan: [vPlan, "plan", "Plan"], ingles: [vIngles, "lang", "Inglés"], optativas: [vOpt, "opt", "Optativas"], perfil: [vPerfil, "user", "Perfil"] };
-const SUB = { estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"] };
+const SUB = { estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"], compartir: [vShare, "inicio"] };
 
 function render(keepFocus) {
   if (!USER || !PLAN) return;
@@ -618,6 +734,7 @@ function render(keepFocus) {
   const pos = fid && document.activeElement.selectionStart;
   const fn = VIEWS[view] ? VIEWS[view][0] : SUB[view][0];
   $("#view").innerHTML = fn();
+  if (view === "compartir") updateShare();
   const navOn = VIEWS[view] ? view : SUB[view][1];
   $("#nav").innerHTML = Object.entries(VIEWS).map(([k, v]) => `<a href="#${k}" class="${k === navOn ? "on" : ""}" ${k === navOn ? 'aria-current="page"' : ""}>${I(v[1], 24, 1.7)}${v[2]}</a>`).join("");
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { /* no aplica */ } } }
@@ -787,6 +904,7 @@ function drawEdit() {
   ${corHtml}${unHtml}
   <div class="err" id="eerr"></div>
   <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="esave">Guardar</button></div>
+  ${stOf(i.c).s === "A" ? `<button class="presume" data-act="shmat" data-c="${esc(i.c)}">${I("share", 18, 2)} Presumir esta materia</button>` : ""}
   ${i.kind === "op" || i.extra ? `<button class="danger" data-act="rmopt">Quitar de mis optativas</button>` : ""}`);
 }
 function readForm() {
@@ -893,6 +1011,11 @@ document.addEventListener("click", async (e) => {
     saveLocal(); render(); toast("Se borraron tus notas"); flush();
   }
   else if (a === "impok") confirmImport();
+  else if (a === "sht") { SH.t = b.dataset.t; render(true); }
+  else if (a === "shf") { SH.f = b.dataset.f; render(true); }
+  else if (a === "shmat") { SH.t = "materia"; SH.code = b.dataset.c; closeSheet(); location.hash = "#compartir"; }
+  else if (a === "shdl") downloadShare();
+  else if (a === "shshare") doShare();
   else if (a === "imptog") { const c = b.dataset.c; if (IMP.off.has(c)) IMP.off.delete(c); else IMP.off.add(c); render(true); }
   else if (a === "impcancel") { IMP = null; render(); }
   else if (a === "pickplan") { PICK = b.dataset.p; renderPlanPick(); }
@@ -913,7 +1036,9 @@ document.addEventListener("submit", async (e) => {
     catch (x) { $("#cperr").textContent = authMsg(x); }
   }
 });
-document.addEventListener("change", (e) => { if (e.target.id === "hfile") { const f = e.target.files && e.target.files[0]; e.target.value = ""; readHistoria(f); } });
+document.addEventListener("change", (e) => {
+  if (e.target.id === "shmatsel") { SH.code = e.target.value; render(true); return; }
+  if (e.target.id === "shname") { SH.name = e.target.checked; render(true); return; } if (e.target.id === "hfile") { const f = e.target.files && e.target.files[0]; e.target.value = ""; readHistoria(f); } });
 document.addEventListener("input", (e) => {
   if (e.target.id === "q") { F.q = e.target.value; render(true); }
   else if (e.target.id === "oq") { OQ.q = e.target.value; render(true); }
