@@ -49,6 +49,13 @@ const PLANES = [
     desc: "47 espacios obligatorios con Inglés I, II y III, 3 optativas/electivas de 45 hs y Práctica de Actividad Física." },
 ];
 const SLOT = () => PLAN && PLAN.optMode === "slots";
+// Plan 2023: materias aprobadas como optativas por la Res. 81/2024-CD (sin correlativas propias).
+const OPT23 = ["Industrias y Servicios II", "Investigación en Ingeniería", "Técnicas y Herramientas Modernas II", "Biotecnología", "Técnicas y Sistemas Constructivos", "Gestión de Proyectos", "Planificación Territorial y de Recursos Hídricos", "Informática y Programación", "Sistemas Neumáticos e Hidráulicos", "Concepción y Fabricación Asistida por Computadora", "Ingeniería de Software I"];
+const slotRule = (i) => {
+  if (i.extra || !PLAN.reglaBloque || i.mod == null) return "Las optativas no tienen correlativas propias (Res. 404/2023-CD).";
+  const m = PLAN.mods[i.mod - PLAN.reglaBloque];
+  return m ? `No tiene correlativas propias: para cursarla tenés que tener aprobado todo el ${m.name.toLowerCase()} (Res. 404/2023-CD, Art. 3).` : "";
+};
 let USER = null;
 let DOC = { items: {}, perfil: {}, ev: {} };
 let PENDING = { items: {}, perfil: null, ev: {} };
@@ -245,8 +252,11 @@ function stats() {
 const hasCor = () => !!PLAN.cor && Object.keys(PLAN.cor).length > 0;
 const ingBy = (w) => ING.find((i) => i.n.toLowerCase().includes(w));
 const inSem = (i) => (i.kind === "ob" || i.kind === "sl") && !i.extra;
+// Optativas del catálogo (Plan 110) con correlativas cargadas en el SIU.
+const optCor = (i) => i.kind === "op" && !!(PLAN.cor || {})[i.c];
+const hasReqs = (i) => inSem(i) || optCor(i);
 function reqsOf(i) {
-  if (!inSem(i)) return [];
+  if (!hasReqs(i)) return [];
   const out = [], cor = (PLAN.cor || {})[i.c] || {};
   const add = (c, need, ord) => {
     const t = BY[c]; if (!t || out.some((r) => r.c === c)) return;
@@ -257,12 +267,12 @@ function reqsOf(i) {
   (cor.ca || []).forEach((c) => add(c, "A"));
   // Regla por bloque (Plan 2023): para cursar el semestre i, todo el semestre i-N aprobado.
   const B = PLAN.reglaBloque, bm = i.mod - (B || 0);
-  if (B && bm >= 0 && PLAN.mods[bm] && /semestre/i.test(PLAN.mods[i.mod].name)) {
+  if (B && inSem(i) && bm >= 0 && PLAN.mods[bm] && /semestre/i.test(PLAN.mods[i.mod].name)) {
     const all = SEMI.filter((x) => x.mod === bm), a = all.filter((x) => stOf(x.c).s === "A").length;
     out.push({ c: null, n: "Todo el " + PLAN.mods[bm].name, need: "A", blk: `${a} de ${all.length} aprobadas`, ok: a === all.length });
   }
   // Sin el régimen de correlativas cargado, al menos se aplican los plazos de inglés de la ordenanza.
-  if (hasCor()) return out;
+  if (hasCor() || !inSem(i)) return out;
   const sem = i.mod + 1, R = PLAN.reglas || {}, it = ingBy("técnico"), ic = ingBy("coloquial");
   if (it && R.ingTecnicoAntesSem && sem >= R.ingTecnicoAntesSem) add(it.c, "A", true);
   if (ic && R.ingColoquialAntesSem && sem >= R.ingColoquialAntesSem) add(ic.c, "A", true);
@@ -419,7 +429,7 @@ const row = (i) => {
   // "A": aprobada sin nota (equivalencia); no entra en el promedio.
   const t = stOf(i.c), b = t.s === "A" ? (t.nota != null ? fmt(t.nota) : "A") : SL[t.s];
   const meta = [t.on && !i.extra ? "Cursaste: " + t.on : null, i.k || i.c, i.t || null, i.h ? i.h + " hs" : null, i.cr ? i.cr + " cr" : null, i.pts ? fmt(i.pts) + " pts" : null].filter(Boolean).join(" · ");
-  const lock = t.s === "P" && inSem(i) && !canCursar(i);
+  const lock = t.s === "P" && hasReqs(i) && !canCursar(i);
   const nx = t.s !== "A" ? evOfMat(i.c)[0] : null;
   const ex = nx ? ` · <span class="exd">${esc(nx.e.k)} ${esc(fdate(nx.e.f))}</span>` : "";
   return `<button class="row" data-act="edit" data-c="${esc(i.c)}"><span class="dot ${t.s}"></span><span class="nm">${esc(i.n)}<small>${esc(meta)}${t.s === "A" && t.o ? " · " + esc(t.o) : ""}${ex}</small></span>${lock ? `<span class="lk" title="Te faltan correlativas">${I("lock", 16, 2)}</span>` : ""}<span class="badge ${t.s}">${b}</span></button>`;
@@ -436,34 +446,47 @@ function vInicio() {
   const alerts = [];
   if (it && R.ingTecnicoAntesSem && stOf(it.c).s !== "A" && semAct >= R.ingTecnicoAntesSem - 1) alerts.push(`Acreditá <b>Inglés Técnico</b> antes de empezar el ${R.ingTecnicoAntesSem}º semestre.`);
   if (ic && R.ingColoquialAntesSem && stOf(ic.c).s !== "A" && semAct >= R.ingColoquialAntesSem - 1) alerts.push(`Acreditá <b>Inglés Coloquial</b> antes de empezar el ${R.ingColoquialAntesSem}º semestre.`);
-  const disp = hasCor() ? SEMI.filter((i) => stOf(i.c).s === "P" && canCursar(i)) : [];
+  const cor = hasCor();
+  const disp = cor ? SEMI.filter((i) => i.kind === "ob" && stOf(i.c).s === "P" && canCursar(i)) : [];
+  const bloq = cor ? SEMI.filter((i) => inSem(i) && stOf(i.c).s === "P" && !canCursar(i)).length : 0;
+  // Optativas que se pueden cursar: primero las que tus correlativas habilitan, después las que no piden nada.
+  const optOk = !cor ? [] : SLOT() ? SLOTS.filter((i) => stOf(i.c).s === "P" && canCursar(i))
+    : OPT.filter((i) => stOf(i.c).s === "P" && canCursar(i)).sort((x, y) => (optCor(y) - optCor(x)) || (isMine(y.c) - isMine(x.c)));
+  const optHab = SLOT() ? optOk : optOk.filter((i) => optCor(i) || isMine(i.c)), optLibres = optOk.length - optHab.length;
   const showInstall = !standalone() && (installEvt || IOS) && !localStorage.getItem("miplan:noinstall");
+  const pct = Math.round(k.pct * 100);
+  const hb = (v, label, a, b2, unit) => `<a class="hb" href="#${v}"><span>${label}</span><b>${a}<small>/${b2}${unit || ""}</small></b>${bar(b2 ? a / b2 : 0)}</a>`;
+  const panel = `<section class="card hero">
+    <div class="htop"><div><h1>Avance de carrera</h1><div class="big"><span data-count="${pct}">${pct}</span><small>%</small></div><p>${k.done ? `${fmt(k.done)} de ${k.total} ${unid()}` : "Cargá tus notas para ver tu avance"}</p><div class="hbtns"><button class="btn" data-act="go" data-v="plan">Ver plan ${I("arr", 18, 2)}</button>${k.aprob ? `<a class="shb" href="#compartir" aria-label="Compartir mi avance" title="Compartir mi avance">${I("share", 20, 2)}</a>` : ""}</div></div>${rotor(k.pct)}</div>
+    <div class="hbody">
+      <div class="hst">
+        <button class="on" data-act="go" data-v="plan" data-f="A"><b data-count="${k.aprob}">${k.aprob}</b><small>Aprobadas</small></button>
+        <button data-act="go" data-v="plan" data-f="C"><b data-count="${k.enCurso}">${k.enCurso}</b><small>En curso</small></button>
+        <button data-act="go" data-v="plan" data-f="P"><b data-count="${k.pend}">${k.pend}</b><small>Pendientes</small></button>
+        <a href="#estadisticas"><b>${fmt(k.avg)}</b><small>Promedio</small></a>
+      </div>
+      <div class="hbars">${hb("plan", "Obligatorias", k.oblA, OB.length)}${hb("ingles", "Inglés", k.ingA, ING.length)}${hb("optativas", "Optativas", fmt(k.pts), k.req, SLOT() ? "" : " pts")}</div>
+      <div class="hfoot">${pend ? `<button data-act="go" data-v="plan" data-f="all">${I("pin", 16, 2)}<span><b>${esc(pend.m.name)}</b> · te falta${pend.items.length > 1 ? "n" : ""} ${pend.items.length}</span></button>` : `<span>${I("check", 16, 2)} <b>Obligatorias completas</b></span>`}
+        ${bloq ? `<button data-act="go" data-v="plan" data-f="P">${I("lock", 15, 2)}<span>${bloq} bloqueada${bloq > 1 ? "s" : ""} por correlativas</span></button>` : ""}
+        <a href="#estadisticas" class="more">Estadísticas ${I("chev", 14, 2)}</a></div>
+    </div></section>`;
+  const optRows = (l) => l.map((i) => row(i).replace('<span class="nm">', '<span class="nm"><span class="kt kop">Optativa</span> ')).join("");
+  const puedes = disp.length || optOk.length ? `<div class="sec"><h2>Podés cursar</h2><small class="mute">según correlativas</small></div>
+    <section class="card mod pc">${disp.slice(0, 6).map(row).join("")}${disp.length > 6 ? `<a class="note lnk" href="#plan" data-act="go" data-v="plan" data-f="P">Y ${disp.length - 6} obligatoria${disp.length - 6 > 1 ? "s" : ""} más en el plan</a>` : ""}
+    ${optOk.length ? `<details class="optd"${disp.length ? "" : " open"}><summary><span class="kt kop">Optativas</span><span class="st">${optHab.length ? `${optHab.length} habilitada${optHab.length > 1 ? "s" : ""} por tus correlativas` : `${optOk.length} disponible${optOk.length > 1 ? "s" : ""}`}${optLibres && optHab.length ? ` · ${optLibres} sin correlativas` : ""}</span>${I("chev", 16, 2)}</summary>
+      ${optRows(optHab.length ? optHab : optOk.slice(0, 12))}
+      ${!SLOT() && optLibres ? `<a class="note lnk" href="#optativas">${optHab.length ? `Ver las ${optLibres} optativas sin correlativas` : `Ver las ${optOk.length} en el catálogo`} ${I("chev", 14, 2)}</a>` : ""}</details>` : ""}</section>` : "";
   return `${showInstall ? `<div class="card banner"><img src="/icons/logo-96.png" alt=""><p><b>Instalá la app</b>Tenela en tu pantalla de inicio como cualquier app.</p><button class="btn" data-act="install" style="min-height:40px;padding:0 14px">Instalar</button><button class="x" data-act="noinstall" aria-label="Cerrar">×</button></div>` : ""}
-  <button class="chip" data-act="go" data-v="perfil">${I("cap", 26, 1.6)}<span><small>${first ? "Hola, " + esc(first) : "Mi carrera"}</small><strong>${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</strong></span></button>
-  ${Object.values(DOC.items).filter((e) => !e.del).length < 3 ? `<a class="card imp" href="#importar">${I("up", 26, 1.8)}<span><b>¿Ya venís cursando?</b>Cargá el PDF de tu historia académica de SIU Guaraní y tu avance se completa solo.</span>${I("chev", 18, 2)}</a>` : ""}
-  <section class="card hero"><div><h1>Avance de carrera</h1><div class="big"><span data-count="${Math.round(k.pct * 100)}">${Math.round(k.pct * 100)}</span><small>%</small></div><p>${k.done ? `${fmt(k.done)} de ${k.total} ${unid()}` : "Cargá tus notas para ver tu avance"}</p><div class="hbtns"><button class="btn" data-act="go" data-v="plan">Ver plan ${I("arr", 18, 2)}</button>${k.aprob ? `<a class="shb" href="#compartir" aria-label="Compartir mi avance" title="Compartir mi avance">${I("share", 20, 2)}</a>` : ""}</div></div>${rotor(k.pct)}</section>
-  <div class="tiles">
-    <button class="card tile on" data-act="go" data-v="plan" data-f="A">${I("check", 30, 1.6)}<b data-count="${k.aprob}">${k.aprob}</b><span>Aprobadas</span></button>
-    <button class="card tile" data-act="go" data-v="plan" data-f="C">${I("gear", 30, 1.6)}<b data-count="${k.enCurso}">${k.enCurso}</b><span>En curso</span></button>
-    <button class="card tile" data-act="go" data-v="plan" data-f="P">${I("clock", 30, 1.6)}<b data-count="${k.pend}">${k.pend}</b><span>Pendientes</span></button>
-  </div>
-  ${agWidget()}
-  ${alerts.map((a) => `<button class="card alert" data-act="go" data-v="ingles">${I("warn", 22, 2)}<span>${a} <small>${esc(PLAN.ordCorta)}</small></span></button>`).join("")}
-  ${disp.length ? `<div class="sec"><h2>Podés cursar</h2><small style="color:var(--mute)">según correlativas</small></div><section class="card mod">${disp.slice(0, 5).map(row).join("")}${disp.length > 5 ? `<p class="note">Y ${disp.length - 5} más en el plan.</p>` : ""}</section>` : ""}
-  <section class="card prog">
-    <button class="pr" data-act="go" data-v="plan" data-f="all"><div><span>${SLOT() ? "Espacios obligatorios" : "Materias obligatorias"}</span><b>${k.oblA} de ${OB.length}</b></div>${bar(k.oblA / OB.length)}</button>
-    <button class="pr" data-act="go" data-v="ingles"><div><span>Inglés</span><b>${k.ingA} de ${ING.length}</b></div>${bar(k.ingA / ING.length)}</button>
-    <button class="pr" data-act="go" data-v="optativas"><div><span>Optativas${SLOT() ? " / electivas" : ""}</span><b>${fmt(k.pts)} de ${k.req}${SLOT() ? "" : " pts"}</b></div>${bar(k.pts / k.req)}</button>
-  </section>
-  ${pend ? `<button class="card next" data-act="go" data-v="plan" data-f="all">${wm()}<h3>${esc(pend.m.name)}</h3><span class="sub">${I("pin", 16)} Te falta${pend.items.length > 1 ? "n" : ""} ${pend.items.length} de este semestre</span><ul>${pend.items.slice(0, 5).map((i) => `<li>${esc(i.n)} <span style="color:var(--mute);font-size:12px">· ${SL[stOf(i.c).s]}</span></li>`).join("")}</ul><span class="arrow">${I("chev", 18, 2)}</span></button>` : `<div class="card next">${wm()}<h3>¡Materias obligatorias completas!</h3></div>`}
-  <div class="sec"><h2>Rendimiento</h2><a href="#estadisticas">Ver más</a></div>
-  <div class="pills">
-    <a class="card pill on" href="#estadisticas"><small>Promedio</small><b>${fmt(k.avg)}</b></a>
-    <div class="card pill"><small>Mejor nota</small><b>${fmt(k.best)}</b></div>
-    <div class="card pill"><small>Promoción</small><b>${k.prom}</b></div>
-    <a class="card pill" href="#optativas"><small>Optativas</small><b>${k.optA}</b></a>
-  </div>
-  <button class="btn wide" data-act="pick">Registrar nota ${I("arr", 22, 2)}</button>`;
+  <div class="dash"><div class="dcol ca">
+  <button class="chip o1" data-act="go" data-v="perfil">${I("cap", 26, 1.6)}<span><small>${first ? "Hola, " + esc(first) : "Mi carrera"}</small><strong>${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</strong></span></button>
+  ${Object.values(DOC.items).filter((e) => !e.del).length < 3 ? `<a class="card imp o2" href="#importar">${I("up", 26, 1.8)}<span><b>¿Ya venís cursando?</b>Cargá el PDF de tu historia académica de SIU Guaraní y tu avance se completa solo.</span>${I("chev", 18, 2)}</a>` : ""}
+  <div class="o3">${panel}</div>
+  <div class="o6">${puedes}</div>
+  </div><div class="dcol cb">
+  <div class="o4">${agWidget()}</div>
+  ${alerts.length ? `<div class="o5">${alerts.map((a) => `<button class="card alert" data-act="go" data-v="ingles">${I("warn", 22, 2)}<span>${a} <small>${esc(PLAN.ordCorta)}</small></span></button>`).join("")}</div>` : ""}
+  <button class="btn wide o7" data-act="pick">Registrar nota ${I("arr", 22, 2)}</button>
+  </div></div>`;
 }
 
 /* ---------- agenda: parciales, finales y entregas ---------- */
@@ -491,8 +514,7 @@ function vAgenda() {
   const past = evAll().filter((x) => x.d < 0 || x.e.ok).sort((a, b) => byWhen(b, a)).slice(0, 40);
   const groups = [["Esta semana", (d) => d <= 6], ["Próximas semanas", (d) => d > 6 && d <= 30], ["Más adelante", (d) => d > 30]]
     .map(([t, fn]) => [t, up.filter((x) => fn(x.d))]).filter(([, l]) => l.length);
-  return `<a class="back" href="#inicio">${I("left", 18)} Inicio</a>
-  <div class="ttlrow"><h1 class="ttl">Próximos</h1><button class="btn sm" data-act="evnew">+ Agregar</button></div>
+  return `<div class="ttlrow"><h1 class="ttl">Próximos</h1><button class="btn sm" data-act="evnew">+ Agregar</button></div>
   <p class="lead">Parciales, finales y entregas. Tocá uno para ver el detalle, armar tu plan de estudio o sumarlo al calendario del celular.</p>
   ${td.length ? `<div class="sec"><h2>Para hoy</h2><small class="mute">${td.filter((t) => t.ok).length} de ${td.length} hechas</small></div><section class="card tks">${td.map((t) => tkRow(t, t.ev, `${esc(evMat(t.e))} · ${esc(t.e.k)} ${esc(fcorta(t.e.f))}${t.late ? ' · <span class="late">atrasada</span>' : ""}`)).join("")}</section>` : ""}
   ${groups.map(([t, l]) => `<div class="sec"><h2>${t}</h2></div><section class="card evs">${l.map(evRow).join("")}</section>`).join("")}
@@ -581,6 +603,13 @@ function toggleTask(evId, ti) {
   setEv(evId, { ...e, ts }, t && t.ok ? "¡Bien! Tarea hecha" : "", !!(t && t.ok));
 }
 
+// Un solo lugar para todo el plan: obligatorias, inglés y optativas, con su avance en cada pestaña.
+function carreraTabs(on) {
+  const k = stats();
+  const t = [["plan", SLOT() ? "Espacios" : "Materias", `${k.oblA}/${OB.length}`], ["ingles", "Inglés", `${k.ingA}/${ING.length}`], ["optativas", "Optativas", `${fmt(k.pts)}/${k.req}${SLOT() ? "" : " pts"}`]];
+  return `<div class="ttlrow"><h1 class="ttl">Mi carrera</h1><span class="pctb">${Math.round(k.pct * 100)}%</span></div>
+  <div class="ctabs" role="tablist">${t.map(([v, l, n]) => `<a href="#${v}" role="tab" class="${on === v ? "on" : ""}" ${on === v ? 'aria-selected="true"' : ""}><b>${l}</b><small>${n}</small></a>`).join("")}</div>`;
+}
 function vPlan() {
   const q = F.q.trim().toLowerCase();
   const fl = [["all", "Todas"], ["A", "Aprobadas"], ["C", "Cursando"], ["R", "Regulares"], ["P", "Pendientes"]];
@@ -591,21 +620,20 @@ function vPlan() {
     const a = all.filter((i) => stOf(i.c).s === "A").length, y = (all.find((i) => i.y) || {}).y;
     return `<section class="card mod"><div class="mh"><h3>${esc(m.name)}</h3><small>${y ? y + "º año · " : ""}${a}/${all.length}</small></div>${bar(a / all.length)}${items.map(row).join("")}</section>`;
   }).join("");
-  return `<h1 class="ttl">Plan de estudios</h1><p class="lead">${esc(PLAN.carrera)} · ${esc(PLAN.plan)} (${esc(PLAN.ordCorta)}). Tocá una materia para cargar su estado y tu nota.</p>
+  return `${carreraTabs("plan")}<p class="lead">${esc(PLAN.plan)} (${esc(PLAN.ordCorta)}). Tocá una materia para cargar su estado y tu nota. ${hasCor() ? `El ${I("lock", 13, 2)} marca las que todavía no podés cursar por correlativas.` : ""}</p>
   <input class="search" id="q" type="search" placeholder="Buscar materia o código" value="${esc(F.q)}" autocomplete="off">
   <div class="filters">${fl.map(([k, l]) => `<button class="f${F.s === k ? " on" : ""}" data-act="filter" data-f="${k}">${l}</button>`).join("")}</div>
-  ${blocks || `<div class="card empty">No hay materias con ese filtro.</div>`}
-  <p class="note">${SLOT() ? "Inglés I, II y III y las optativas/electivas también tienen su propia sección." : "Inglés y optativas tienen su propia sección."}</p>`;
+  ${blocks ? `<div class="cols2">${blocks}</div>` : `<div class="card empty">No hay materias con ese filtro.</div>`}`;
 }
 
 function vIngles() {
   const k = stats();
   const R = PLAN.reglas || {};
-  if (SLOT()) return `<h1 class="ttl">Inglés</h1><p class="lead">Llevás ${k.ingA} de ${ING.length} aprobados. Inglés I, II y III son espacios obligatorios del 1º, 2º y 3º semestre.</p>
+  if (SLOT()) return `${carreraTabs("ingles")}<p class="lead">Llevás ${k.ingA} de ${ING.length} aprobados. Inglés I, II y III son espacios obligatorios del 1º, 2º y 3º semestre.</p>
   <section class="card rules"><div>${I("key", 20, 2)}<span>Se cursan en el semestre que les corresponde y se acreditan con sus evaluaciones.</span></div><div>${I("key", 20, 2)}<span>Si ya sabés inglés, hay un <b>diagnóstico</b>: si te eximís del cursado, solo rendís las evaluaciones para acreditar el nivel.</span></div><small>${esc(PLAN.ord)}, apartado 5.7</small></section>
   ${bar(k.ingA / ING.length)}
   <section class="card mod" style="margin-top:14px">${ING.map(row).join("")}</section>`;
-  return `<h1 class="ttl">Inglés</h1><p class="lead">Llevás ${k.ingA} de ${ING.length} aprobados. Son competencias a acreditar, de 120 hs cada una.</p>
+  return `${carreraTabs("ingles")}<p class="lead">Llevás ${k.ingA} de ${ING.length} aprobados. Son competencias a acreditar, de 120 hs cada una.</p>
   <section class="card rules"><div>${I("key", 20, 2)}<span><b>Inglés Técnico</b>: acreditarlo antes de comenzar el ${R.ingTecnicoAntesSem}º semestre.</span></div><div>${I("key", 20, 2)}<span><b>Inglés Coloquial</b>: acreditarlo antes de comenzar el ${R.ingColoquialAntesSem}º semestre.</span></div><small>Ord. 110/2004-CS y Res. 209/2013-CD</small></section>
   ${bar(k.ingA / ING.length)}
   <section class="card mod" style="margin-top:14px">${ING.map(row).join("")}</section>`;
@@ -614,17 +642,18 @@ function vIngles() {
 function vOpt() {
   if (SLOT()) return vOptSlots();
   const k = stats(), q = OQ.q.trim().toLowerCase();
-  const tf = [["all", "Todas"], ["Materia", "Materias"], ["Taller", "Talleres"], ["Actividad Extracurricular", "Extracurriculares"]];
-  const res = OPT.filter((i) => !isMine(i.c) && (OQ.t === "all" || i.t === OQ.t) && (!q || (i.n + " " + i.c).toLowerCase().includes(q)));
+  const tf = [["all", "Todas"], ["cor", "Con correlativas"], ["Materia", "Materias"], ["Taller", "Talleres"], ["Actividad Extracurricular", "Extracurriculares"]];
+  const res = OPT.filter((i) => !isMine(i.c) && (OQ.t === "all" || (OQ.t === "cor" ? optCor(i) : i.t === OQ.t)) && (!q || (i.n + " " + i.c).toLowerCase().includes(q)))
+    .sort((x, y) => (optCor(y) && canCursar(y)) - (optCor(x) && canCursar(x)));
   const mine = mineItems(), falta = Math.max(0, k.req - k.pts);
-  return `<h1 class="ttl">Optativas</h1><p class="lead">Cada optativa aprobada suma puntos. Necesitás ${k.req} pts para recibirte${falta ? `: te faltan ${fmt(falta)} pts (unas ${Math.ceil(falta / 25)} optativas).` : k.pts > k.req ? `. ¡Ya los superaste! Llevás ${fmt(k.pts - k.req)} pts extra: también suman a tu promedio.` : ". ¡Ya los tenés! Si querés, podés seguir sumando optativas: cuentan para tu promedio."}</p>
+  return `${carreraTabs("optativas")}<p class="lead">Cada optativa aprobada suma puntos. Necesitás ${k.req} pts para recibirte${falta ? `: te faltan ${fmt(falta)} pts (unas ${Math.ceil(falta / 25)} optativas).` : k.pts > k.req ? `. ¡Ya los superaste! Llevás ${fmt(k.pts - k.req)} pts extra: también suman a tu promedio.` : ". ¡Ya los tenés! Si querés, podés seguir sumando optativas: cuentan para tu promedio."}</p>
   <div class="mh"><b style="font-size:22px">${fmt(k.pts)} <small style="font-size:14px;color:var(--mute)">de ${k.req} pts</small></b><small>Cada lote = 1 optativa</small></div>
   ${lots(k.pts, k.req)}
   <section class="card mod"><div class="mh"><h3>Mis optativas</h3><small>${mine.length} elegida${mine.length === 1 ? "" : "s"}</small></div>${mine.length ? mine.map(row).join("") : `<div class="empty">Todavía no elegiste optativas. Buscalas en el catálogo y tocá +.</div>`}</section>
   <div class="sec"><h2>Catálogo</h2><small style="color:var(--mute)">${res.length} disponibles</small></div>
   <input class="search" id="oq" type="search" placeholder="Buscar en ${OPT.length} optativas" value="${esc(OQ.q)}" autocomplete="off">
   <div class="filters">${tf.map(([v, l]) => `<button class="f${OQ.t === v ? " on" : ""}" data-act="otype" data-t="${esc(v)}">${l}</button>`).join("")}</div>
-  <section class="card mod">${res.slice(0, 40).map((i) => `<div class="row"><span class="nm">${esc(i.n)}<small>${esc(i.c)} · ${esc(i.t)} · ${fmt(i.pts)} pts</small></span><button class="add" data-act="addopt" data-c="${esc(i.c)}" aria-label="Agregar ${esc(i.n)}">+</button></div>`).join("") || `<div class="empty">Sin resultados.</div>`}
+  <section class="card mod">${res.slice(0, 40).map((i) => { const cc = optCor(i), ok = !cc || canCursar(i); return `<div class="row"><span class="nm" data-act="edit" data-c="${esc(i.c)}" role="button" tabindex="0">${esc(i.n)}<small>${esc(i.c)} · ${esc(i.t)} · ${fmt(i.pts)} pts${cc ? ` · <span class="${ok ? "okc" : "noc"}">${ok ? "correlativas cumplidas" : "te faltan correlativas"}</span>` : ""}</small></span>${!ok ? `<span class="lk" title="Te faltan correlativas">${I("lock", 16, 2)}</span>` : ""}<button class="add" data-act="addopt" data-c="${esc(i.c)}" aria-label="Agregar ${esc(i.n)}">+</button></div>`; }).join("") || `<div class="empty">Sin resultados.</div>`}
   ${res.length > 40 ? `<p class="note">Mostrando 40 de ${res.length}. Buscá por nombre para encontrar el resto.</p>` : ""}</section>`;
 }
 
@@ -632,12 +661,12 @@ function vOptSlots() {
   const k = stats(), falta = Math.max(0, k.req - k.pts), ex = extras();
   const lots3 = `<div class="lots">${SLOTS.concat(ex).map((i, n) => { const ok = stOf(i.c).s === "A", x = !!i.extra; return `<div class="lot${ok ? " full" : ""}${x ? " xtra" : ""}" data-tip="${esc(i.n)}: ${ok ? "aprobada" : "pendiente"}"><i style="height:${ok ? 100 : 0}%"></i><b class="${ok ? "" : "mt"}">${ok ? "✓" : "+4 cr"}</b><small>${x ? "Extra" : ["I", "II", "III"][n] || n + 1}</small></div>`; }).join("")}</div>`;
   const extraTxt = k.pts > k.req ? ` ¡Ya los superaste! Llevás ${k.pts - k.req} extra: también ${k.pts - k.req > 1 ? "suman" : "suma"} a tu promedio.` : ". ¡Ya los tenés! Si querés, podés sumar más: cuentan para tu promedio.";
-  return `<h1 class="ttl">Optativas</h1><p class="lead">El plan tiene ${k.req} espacios optativos o electivos de ${PLAN.optHoras} hs (${PLAN.optCred} créditos) cada uno${falta ? `: te falta${falta > 1 ? "n" : ""} ${falta}.` : "." + extraTxt}</p>
+  return `${carreraTabs("optativas")}<p class="lead">El plan tiene ${k.req} espacios optativos o electivos de ${PLAN.optHoras} hs (${PLAN.optCred} créditos) cada uno${falta ? `: te falta${falta > 1 ? "n" : ""} ${falta}.` : "." + extraTxt}</p>
   <div class="mh"><b style="font-size:22px">${k.pts} <small style="font-size:14px;color:var(--mute)">de ${k.req}</small></b><small>${k.pts * PLAN.optCred} de ${k.req * PLAN.optCred} créditos</small></div>
   ${lots3}
   <section class="card mod"><div class="mh"><h3>Mis optativas</h3><small>Tocá para cargarlas</small></div>${SLOTS.concat(ex).map(row).join("")}
   <button class="addx" data-act="addextra">+ Agregar otra optativa / electiva</button></section>
-  <section class="card rules" style="margin-top:14px"><div>${I("key", 20, 2)}<span><b>Optativas</b>: las ofrece la Facultad.</span></div><div>${I("key", 20, 2)}<span><b>Electivas</b>: las elegís entre propuestas de la UNCuyo u otras universidades, acordes al perfil de la carrera.</span></div><div>${I("key", 20, 2)}<span>Vale una de más horas o créditos, pero el excedente <b>no se acumula</b> para otra.</span></div><small>${esc(PLAN.ord)}, apartado 5.9</small></section>`;
+  <section class="card rules" style="margin-top:14px"><div>${I("key", 20, 2)}<span><b>Optativas</b>: las ofrece la Facultad.</span></div><div>${I("key", 20, 2)}<span><b>Electivas</b>: las elegís entre propuestas de la UNCuyo u otras universidades, acordes al perfil de la carrera.</span></div><div>${I("key", 20, 2)}<span>Vale una de más horas o créditos, pero el excedente <b>no se acumula</b> para otra.</span></div><div>${I("lock", 20, 2)}<span><b>Correlativas</b>: no tienen propias. Para cursar la Optativa I (6º sem.) necesitás todo el 2º semestre aprobado; la II (7º), todo el 3º; la III (8º), todo el 4º.</span></div><small>${esc(PLAN.ord)}, apartado 5.9 · Res. 404/2023-CD, Art. 3</small></section>`;
 }
 
 function vStats() {
@@ -911,8 +940,9 @@ function vPerfil() {
   <p class="note brandnote"><img src="/icons/logo-96.png" alt="" width="22" height="22">Mi Plan de Estudios · ${esc(PLAN.carrera)} ${esc(PLAN.plan)}</p>`;
 }
 
-const VIEWS = { inicio: [vInicio, "home", "Inicio"], plan: [vPlan, "plan", "Plan"], ingles: [vIngles, "lang", "Inglés"], optativas: [vOpt, "opt", "Optativas"], perfil: [vPerfil, "user", "Perfil"] };
-const SUB = { estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"], compartir: [vShare, "inicio"], agenda: [vAgenda, "inicio"] };
+const VIEWS = { inicio: [vInicio, "home", "Inicio"], plan: [vPlan, "plan", "Mi carrera"], agenda: [vAgenda, "cal", "Próximos"], perfil: [vPerfil, "user", "Perfil"] };
+const SUB = { ingles: [vIngles, "plan"], optativas: [vOpt, "plan"], estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"], compartir: [vShare, "inicio"] };
+const WIDE = new Set(["inicio", "plan", "ingles", "optativas"]);
 
 function render(keepFocus) {
   if (!USER || !PLAN) return;
@@ -921,14 +951,17 @@ function render(keepFocus) {
   const pos = fid && document.activeElement.selectionStart;
   const fn = VIEWS[view] ? VIEWS[view][0] : SUB[view][0];
   const vw = $("#view");
-  vw.innerHTML = fn();
   // Al entrar a una pantalla: las tarjetas aparecen escalonadas y los números cuentan hasta su valor.
-  if (!keepFocus && view !== SHOWN) { vw.classList.remove("enter"); void vw.offsetWidth; vw.classList.add("enter"); countUp(vw); }
-  else if (!keepFocus) vw.classList.remove("enter");
+  // Si solo se actualizan los datos (sincronización, guardar), se redibuja sin repetir la animación.
+  const anim = !keepFocus && view !== SHOWN;
+  vw.classList.remove("enter");
+  vw.innerHTML = fn();
+  if (anim) { void vw.offsetWidth; vw.classList.add("enter"); countUp(vw); }
   SHOWN = view;
   if (view === "compartir") updateShare();
   const navOn = VIEWS[view] ? view : SUB[view][1];
-  $("#nav").innerHTML = Object.entries(VIEWS).map(([k, v]) => `<a href="#${k}" class="${k === navOn ? "on" : ""}" ${k === navOn ? 'aria-current="page"' : ""}>${I(v[1], 24, 1.7)}${v[2]}</a>`).join("");
+  vw.className = (WIDE.has(view) ? "wide " : "") + vw.className.replace(/\bwide\b/g, "").trim();
+  $("#nav").innerHTML = `<a class="nbrand" href="#inicio" tabindex="-1"><img src="/icons/logo-96.png" alt="" width="34" height="34">Mi <span>Plan</span></a>` + Object.entries(VIEWS).map(([k, v]) => `<a href="#${k}" class="${k === navOn ? "on" : ""}" ${k === navOn ? 'aria-current="page"' : ""}>${I(v[1], 24, 1.7)}${v[2]}</a>`).join("");
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { /* no aplica */ } } }
 }
 let SHOWN = null;
@@ -1095,13 +1128,13 @@ function drawEdit() {
   const i = BY[E.c];
   const where = i.extra ? "Optativa / electiva extra · " + i.h + " hs · " + i.cr + " créditos" : i.kind === "op" ? "Optativa · " + esc(i.t) + " · " + fmt(i.pts) + " pts" : i.kind === "in" ? "Inglés · " + i.h + " hs" : esc(PLAN.mods[i.mod].name) + (i.h ? " · " + i.h + " hs" : "") + (i.cr ? " · " + i.cr + " créditos" : "");
   const rq = reqsOf(i), rd = rendirOf(i), un = hasCor() && i.kind !== "op" ? unlocks(i.c) : [];
-  const corHtml = !inSem(i) ? "" : `<span class="lbl">Correlativas para cursar${hasCor() && PLAN.corFuente ? ` <small class="src">${esc(PLAN.corFuente)}</small>` : ""}</span>${rq.length ? `<ul class="reqs">${rq.map((r) => `<li class="${r.ok ? "ok" : "no"}">${I(r.ok ? "check" : "lock", 16, 2)}<span>${esc(r.n)} <small>${r.blk ? "aprobado · " + esc(r.blk) : r.need === "A" ? "aprobada" : "regular"}${r.ord ? " · Ord. 110/04" : ""}</small></span></li>`).join("")}</ul>` : ""}
-    ${!hasCor() ? `<p class="hint">${PLAN.id === "2004" && /introducci/i.test(i.n) ? "No tiene correlativas (Ord. 110/04)." : "El régimen de correlativas de la Facultad todavía no está cargado en la app."}</p>` : !rq.length ? `<p class="hint">No tiene correlativas.</p>` : ""}
+  const corHtml = i.kind === "op" && !optCor(i) ? `<span class="lbl">Correlativas para cursar</span><p class="hint">No tiene correlativas cargadas en SIU Guaraní.</p>` : !hasReqs(i) ? "" : `<span class="lbl">Correlativas para cursar${hasCor() && PLAN.corFuente ? ` <small class="src">${esc(PLAN.corFuente)}</small>` : ""}</span>${rq.length ? `<ul class="reqs">${rq.map((r) => `<li class="${r.ok ? "ok" : "no"}">${I(r.ok ? "check" : "lock", 16, 2)}<span>${esc(r.n)} <small>${r.blk ? "aprobado · " + esc(r.blk) : r.need === "A" ? "aprobada" : "regular"}${r.ord ? " · Ord. 110/04" : ""}</small></span></li>`).join("")}</ul>` : ""}
+    ${!hasCor() && inSem(i) ? `<p class="hint">${PLAN.id === "2004" && /introducci/i.test(i.n) ? "No tiene correlativas (Ord. 110/04)." : "El régimen de correlativas de la Facultad todavía no está cargado en la app."}</p>` : !rq.length ? `<p class="hint">No tiene correlativas.</p>` : ""}
     ${rd.length ? `<span class="lbl">Para aprobarla también necesitás</span><ul class="reqs">${rd.map((r) => `<li class="${r.ok ? "ok" : "no"}">${I(r.ok ? "check" : "lock", 16, 2)}<span>${esc(r.n)} <small>aprobada</small></span></li>`).join("")}</ul>` : ""}
 `;
   const unHtml = un.length ? `<p class="hint">Al regularizarla o aprobarla destrabás <b>${un.length}</b> materia${un.length > 1 ? "s" : ""}: ${un.slice(0, 4).map((u) => esc(u.n)).join(", ")}${un.length > 4 ? "…" : ""}</p>` : "";
   openSheet(`<h3>${esc(i.n)}</h3><div class="code">${esc(i.k || i.c)} · ${where}</div>
-  ${i.kind === "sl" ? `<label class="lbl" for="eon">¿Cuál optativa o electiva cursaste?</label><input class="inp" id="eon" maxlength="80" placeholder="Ej.: nombre del espacio" value="${esc(E.on)}">` : ""}
+  ${i.kind === "sl" ? `<label class="lbl" for="eon">¿Cuál optativa o electiva cursaste?</label><input class="inp" id="eon" maxlength="80" placeholder="Ej.: nombre del espacio" value="${esc(E.on)}" list="eonl"><datalist id="eonl">${OPT23.map((n) => `<option value="${esc(n)}">`).join("")}</datalist><p class="hint">${esc(slotRule(i))}</p>` : ""}
   <span class="lbl">Estado</span><div class="seg">${["P", "C", "R", "A"].map((s) => `<button data-act="es" data-s="${s}" class="${E.s === s ? "on" : ""}">${SL[s]}</button>`).join("")}</div>
   ${E.s === "A" || E.s === "R" ? `<span class="lbl">${E.s === "A" ? "Nota final" : "Nota de cursado (opcional)"}</span><div class="nchips${E.s === "A" ? " eq" : ""}">${[4, 5, 6, 7, 8, 9, 10].map((n) => `<button data-act="en" data-n="${n}" class="${E.nota !== "" && +E.nota === n ? "on" : ""}">${n}</button>`).join("")}${E.s === "A" ? `<button data-act="en" data-n="A" class="${E.nota === "" && E.o === "Equivalencia" ? "on" : ""}" title="Aprobada sin nota (equivalencia)">A</button>` : ""}</div>
   ${E.s === "A" ? `<p class="hint">${E.nota === "" && E.o === "Equivalencia" ? "Aprobada por equivalencia, sin nota: suma al avance y a las optativas, pero <b>no cuenta para el promedio</b>." : "<b>A</b>: aprobada por equivalencia, sin nota (no cuenta para el promedio)."}</p>` : ""}
@@ -1113,7 +1146,7 @@ function drawEdit() {
   <div class="err" id="eerr"></div>
   <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="esave">Guardar</button></div>
   ${stOf(i.c).s === "A" ? `<button class="presume" data-act="shmat" data-c="${esc(i.c)}">${I("share", 18, 2)} Presumir esta materia</button>` : ""}
-  ${i.kind === "op" || i.extra ? `<button class="danger" data-act="rmopt">Quitar de mis optativas</button>` : ""}`);
+  ${(i.kind === "op" || i.extra) && isMine(i.c) ? `<button class="danger" data-act="rmopt">Quitar de mis optativas</button>` : ""}`);
 }
 function readForm() {
   const n = $("#en"), f = $("#ef"), o = $("#eo"), on = $("#eon");
@@ -1283,7 +1316,11 @@ document.addEventListener("input", (e) => {
   else if (e.target.id === "oq") { OQ.q = e.target.value; render(true); }
   else if (e.target.id === "tgt") { SIM = e.target.value; $("#simr").textContent = simText(); }
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ov.classList.contains("open")) closeSheet(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && ov.classList.contains("open")) closeSheet();
+  else if (e.key === "Enter" && e.target.matches && e.target.matches('[role="button"][data-act]')) e.target.click();
+  else if (e.key === "Enter" && e.target.id === "tkx") { e.preventDefault(); const b = document.querySelector('[data-act="evtkadd"]'); if (b) b.click(); }
+});
 addEventListener("hashchange", route);
 addEventListener("online", () => { flush(); pull(); });
 addEventListener("offline", () => setSync("off"));

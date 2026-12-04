@@ -7,7 +7,8 @@ carga sus notas y ve su avance desde cualquier dispositivo.
 Planes disponibles:
 
 - **Plan 110** (Ord. 110/2004-CS): 39 obligatorias, Inglés Técnico y Coloquial aparte, 100 pts de optativas (25 por optativa),
-  con el régimen de correlativas del SIU (para cursar y para aprobar).
+  con el régimen de correlativas del SIU (para cursar y para aprobar), incluidas las 19 optativas que tienen correlativas
+  cargadas en Guaraní (módulo "Ciclos materias Optativas Ord. 110/04").
 - **Plan 2023** (Ord. 7/2023-CD, ratificada por Ord. 96/2023-CS): 47 espacios obligatorios (incluye Inglés I, II y III y la
   Práctica de Actividad Física Saludable) y 3 optativas/electivas de 45 hs. 3.886 hs y 315 créditos.
   Correlativas según la Res. 404/2023-CD (vigente desde el 04/03/2024), incluida la regla por bloque del Art. 3:
@@ -24,7 +25,10 @@ En Inicio se ve un resumen compacto; tocándolo se abre la agenda completa.
 Compartir: imágenes de avance, materia aprobada, logros y lo que falta (historia 9:16, cuadrada 1:1 y horizontal 16:9),
 sin marcas ni enlaces.
 
-Secciones: Inicio (avance, próximos, materias que podés cursar), Plan, Inglés, Optativas, Perfil y Estadísticas
+Diseño adaptable: en el celular, barra inferior; en la computadora (desde 960 px), menú lateral y Inicio en dos columnas.
+
+Secciones: Inicio (un solo panel de avance, próximos, materias y optativas que podés cursar), Mi carrera (materias, inglés
+y optativas en pestañas), Próximos, Perfil y Estadísticas
 (promedio, simulador de promedio, distribución de notas, avance por año, horas y créditos).
 
 ## Cómo funciona
