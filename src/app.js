@@ -4,6 +4,7 @@ import {
   getUser, login, signup, logout, handleAuthCallback, requestPasswordRecovery,
   updateUser, refreshSession, onAuthChange,
 } from "@netlify/identity";
+import { pdfLines, parseHistoria, resumir, normName } from "./historia.js";
 
 /* ---------- utilidades ---------- */
 const $ = (s) => document.querySelector(s);
@@ -29,6 +30,8 @@ const ico = {
   arr: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   chev: '<path d="m9 6 6 6-6 6"/>',
   left: '<path d="m15 6-6 6 6 6"/>',
+  up: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 14.5l3-3 3 3"/>',
+  dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
 };
 const I = (n, s = 24, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ico[n]}</svg>`;
 
@@ -143,6 +146,7 @@ async function flush() {
   if (!USER || flushing || !hasPending()) return;
   if (!navigator.onLine) { setSync("off"); return; }
   flushing = true; setSync("sync");
+  let ok = false;
   const sent = { items: { ...PENDING.items }, perfil: PENDING.perfil };
   try {
     const d = await api("POST", sent);
@@ -150,12 +154,14 @@ async function flush() {
     if (PENDING.perfil === sent.perfil) PENDING.perfil = null;
     DOC = d; applyPending(); saveLocal();
     setSync(hasPending() ? "pend" : "ok");
+    ok = true;
     await afterDoc();
   } catch (e) { syncErr(e); }
   finally {
     flushing = false;
     clearTimeout(retry);
-    if (USER && hasPending()) retry = setTimeout(flush, 15000);
+    // Si llegaron cambios mientras se enviaba, se mandan enseguida; si falló, se reintenta más tarde.
+    if (USER && hasPending()) retry = setTimeout(flush, ok ? 300 : 15000);
   }
 }
 // Después de recibir datos del servidor: si el plan guardado no es el que está cargado, se carga.
@@ -173,6 +179,12 @@ function setItem(code, entry, msg, undoable = true) {
   LAST = undoable ? { code, prev: DOC.items[code] || null } : null;
   const e = { ...entry, t: Date.now() };
   DOC.items[code] = e; PENDING.items[code] = e;
+  saveLocal(); render(true); toast(msg, undoable); flush();
+}
+function applyBatch(list, msg, undoable = true) {
+  const now = Date.now();
+  LAST = undoable ? { batch: list.map(([code]) => ({ code, prev: DOC.items[code] || null })) } : null;
+  for (const [code, entry] of list) { const e = { ...entry, t: now }; DOC.items[code] = e; PENDING.items[code] = e; }
   saveLocal(); render(true); toast(msg, undoable); flush();
 }
 function setPerfil(p, msg) {
@@ -350,6 +362,7 @@ function vInicio() {
   const showInstall = !standalone() && (installEvt || IOS) && !localStorage.getItem("miplan:noinstall");
   return `${showInstall ? `<div class="card banner"><img src="/icons/logo-96.png" alt=""><p><b>Instalá la app</b>Tenela en tu pantalla de inicio como cualquier app.</p><button class="btn" data-act="install" style="min-height:40px;padding:0 14px">Instalar</button><button class="x" data-act="noinstall" aria-label="Cerrar">×</button></div>` : ""}
   <button class="chip" data-act="go" data-v="perfil">${I("cap", 26, 1.6)}<span><small>${first ? "Hola, " + esc(first) : "Mi carrera"}</small><strong>${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</strong></span></button>
+  ${Object.values(DOC.items).filter((e) => !e.del).length < 3 ? `<a class="card imp" href="#importar">${I("up", 26, 1.8)}<span><b>¿Ya venís cursando?</b>Cargá el PDF de tu historia académica de SIU Guaraní y tu avance se completa solo.</span>${I("chev", 18, 2)}</a>` : ""}
   <section class="card hero"><div><h1>Avance de carrera</h1><div class="big">${Math.round(k.pct * 100)}<small>%</small></div><p>${k.done ? `${fmt(k.done)} de ${k.total} ${unid()}` : "Cargá tus notas para ver tu avance"}</p><button class="btn" data-act="go" data-v="plan">Ver plan ${I("arr", 18, 2)}</button></div>${rotor(k.pct)}</section>
   <div class="tiles">
     <button class="card tile on" data-act="go" data-v="plan" data-f="A">${I("check", 30, 1.6)}<b>${k.aprob}</b><span>Aprobadas</span></button>
@@ -469,6 +482,111 @@ function vStats() {
   <div class="legend"><span><i style="background:#e5242b"></i>Promoción</span><span><i style="background:#5b6069"></i>Examen</span><span><i style="background:#34373e"></i>Otra / sin dato</span></div></section>`;
 }
 
+/* ---------- importar historia académica (PDF de SIU Guaraní) ---------- */
+let IMP = null; // { st: "idle"|"busy"|"prev"|"err", msg, alumno, cambios, iguales, noRec, fname }
+const RANK = { P: 0, C: 1, R: 2, A: 3 };
+const fdmy = (f) => (f ? f.split("-").reverse().join("/") : "");
+const descE = (e) => e.s === "A" ? `Aprobada ${e.nota == null ? "(A)" : fmt(e.nota)}${e.o ? " · " + e.o : ""}${e.f ? " · " + fdmy(e.f) : ""}` : SL[e.s] + (e.f ? " · " + fdmy(e.f) : "");
+let pdfjsP = null;
+function loadPdfjs() {
+  const u = "/vendor/pdf.min.mjs";
+  return (pdfjsP ||= import(u).then((m) => { m.GlobalWorkerOptions.workerSrc = "/vendor/pdf.worker.min.mjs"; return m; }));
+}
+function planMatch(res) {
+  const pool = SLOT() ? SEMI.filter((i) => i.kind === "ob") : OB.concat(ING, OPT);
+  const byName = new Map(pool.map((i) => [normName(i.n), i]));
+  // Plan 2023: optativas ya cargadas con ese nombre (para no duplicarlas si se importa otra vez).
+  const optByName = new Map(SLOT() ? SLOTS.concat(extras()).filter((i) => stOf(i.c).on).map((i) => [normName(stOf(i.c).on), i]) : []);
+  const used = new Set(), cambios = [], noRec = [];
+  let iguales = 0;
+  const freeOpt = () => {
+    const s = SLOTS.find((i) => !used.has(i.c) && !isMine(i.c));
+    if (s) return s;
+    let n = 51; while (n < 70 && (isMine("23-" + n) || used.has("23-" + n))) n++;
+    return n < 70 ? { c: "23-" + n, n: "Optativa / Electiva extra", kind: "sl", extra: true } : null;
+  };
+  for (const r of res) {
+    const nn = normName(r.nombre);
+    let it = SLOT() ? byName.get(nn) : BY[r.code] || byName.get(nn);
+    let asOpt = false;
+    if (!it && SLOT()) { it = optByName.get(nn) || freeOpt(); asOpt = !!it; }
+    if (!it || used.has(it.c)) { noRec.push(r); continue; }
+    used.add(it.c);
+    const prev = isMine(it.c) ? DOC.items[it.c] : null, ps = prev ? prev.s : "P";
+    const e = { ...r.e };
+    if (asOpt || it.kind === "sl") e.on = r.nombre;
+    if (e.s !== "A" && prev && prev.px) e.px = prev.px;
+    const igual = prev && prev.s === e.s && (prev.nota ?? null) === (e.nota ?? null) && (e.s !== "A" || (prev.o || "") === e.o);
+    if (igual) { iguales++; continue; }
+    if (RANK[e.s] < RANK[ps]) { iguales++; continue; } // lo cargado en la app es más nuevo que el PDF
+    cambios.push({ c: it.c, n: asOpt ? (SLOTS.includes(it) ? it.n : "Optativa / Electiva extra") : it.n, sub: asOpt ? r.nombre : "", e, nuevo: !prev });
+  }
+  return { cambios, iguales, noRec };
+}
+async function readHistoria(file) {
+  if (!file) return;
+  if (file.size > 15e6) { IMP = { st: "err", msg: "El archivo es muy grande. Tiene que ser el PDF de la historia académica." }; render(); return; }
+  IMP = { st: "busy", fname: file.name }; render();
+  try {
+    const pdfjs = await loadPdfjs();
+    const h = parseHistoria(await pdfLines(pdfjs, new Uint8Array(await file.arrayBuffer())));
+    if (!h.filas.length) throw Object.assign(new Error("vacío"), { user: "No encontramos materias en ese PDF. ¿Es la Historia académica descargada de SIU Guaraní?" });
+    IMP = { st: "prev", off: new Set(), fname: file.name, alumno: h.alumno, total: resumir(h.filas).length, ...planMatch(resumir(h.filas)) };
+  } catch (e) {
+    IMP = { st: "err", msg: e.user || "No se pudo leer el PDF. Probá descargarlo de nuevo desde SIU Guaraní." };
+  }
+  render(); window.scrollTo(0, 0);
+}
+function confirmImport() {
+  if (!IMP || IMP.st !== "prev") return;
+  const list = IMP.cambios.filter((x) => !IMP.off.has(x.c)).map((x) => [x.c, x.e]);
+  if (IMP.alumno && !nombre()) setPerfil({ nombre: IMP.alumno, legajo: (DOC.perfil && DOC.perfil.legajo) || "" }, "");
+  const n = list.length;
+  IMP = null;
+  location.hash = "#inicio";
+  if (n) applyBatch(list, `Listo: se cargaron ${n} materia${n > 1 ? "s" : ""} desde tu historia académica`);
+  else toast("Tu plan ya estaba al día con ese PDF");
+}
+function pdfBar() {
+  // Barra del visor de PDF del navegador, con el botón de descarga resaltado (como en el video de ejemplo).
+  return `<svg class="pdfbar" viewBox="0 0 320 40" role="img" aria-label="Barra del visor de PDF: botón de descarga arriba a la derecha">
+  <rect width="320" height="40" rx="8" fill="#2b2d31"/><path d="M12 14h12M12 20h12M12 26h12" stroke="#c9ccd1" stroke-width="2" stroke-linecap="round"/>
+  <text x="34" y="24.5" fill="#e9ebee" font-size="11" font-family="Poppins,sans-serif" font-weight="600">historia_academica</text>
+  <rect x="150" y="12" width="44" height="16" rx="4" fill="#1d1f23"/><text x="172" y="24" fill="#c9ccd1" font-size="9.5" text-anchor="middle" font-family="Poppins,sans-serif">1 / 3</text>
+  <circle cx="262" cy="20" r="14" fill="none" stroke="#e5242b" stroke-width="2"><animate attributeName="r" values="12;16;12" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;.35;1" dur="1.6s" repeatCount="indefinite"/></circle>
+  <g stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M262 12v10M258 18l4 4 4-4M256 26h12"/></g>
+  <g stroke="#c9ccd1" stroke-width="1.6" fill="none" stroke-linejoin="round"><rect x="283" y="14" width="12" height="10" rx="2"/><path d="M286 14v-3h6v3M286 21h6"/></g>
+  <circle cx="309" cy="14" r="1.4" fill="#c9ccd1"/><circle cx="309" cy="20" r="1.4" fill="#c9ccd1"/><circle cx="309" cy="26" r="1.4" fill="#c9ccd1"/></svg>`;
+}
+function vImport() {
+  const back = `<a class="back" href="#perfil">${I("left", 18)} Perfil</a><h1 class="ttl">Importar historia académica</h1>`;
+  const pick = (txt, ghost) => `<label class="btn full${ghost ? " ghost" : ""}" for="hfile">${I("up", 20, 2)} ${txt}</label><input type="file" id="hfile" accept="application/pdf,.pdf" hidden>`;
+  if (IMP && IMP.st === "busy") return `${back}<section class="card empty">Leyendo ${esc(IMP.fname || "el PDF")}…</section>`;
+  if (IMP && IMP.st === "prev") {
+    const cnt = { A: 0, R: 0, C: 0 };
+    for (const x of IMP.cambios) cnt[x.e.s] = (cnt[x.e.s] || 0) + 1;
+    return `${back}<p class="lead">${IMP.alumno ? `Historia académica de <b>${esc(IMP.alumno)}</b>. ` : ""}Encontramos ${IMP.total} materias. Revisá y confirmá: se cargan en tu ${esc(PLAN.plan)}.</p>
+    <div class="pills imps"><div class="card pill on"><small>Aprobadas</small><b>${cnt.A}</b></div><div class="card pill"><small>Regulares</small><b>${cnt.R}</b></div><div class="card pill"><small>Cursando</small><b>${cnt.C}</b></div><div class="card pill"><small>Al día</small><b>${IMP.iguales}</b></div></div>
+    ${IMP.cambios.length ? `<section class="card mod"><div class="mh"><h3>Se van a cargar</h3><small>${IMP.cambios.length} cambio${IMP.cambios.length > 1 ? "s" : ""}</small></div>${IMP.cambios.map((x) => { const off = IMP.off.has(x.c); return `<button class="row irow${off ? " off" : ""}" data-act="imptog" data-c="${esc(x.c)}" aria-pressed="${!off}"><span class="ck">${off ? "" : "✓"}</span><span class="nm">${esc(x.n)}<small>${x.sub ? esc(x.sub) + " · " : ""}${esc(descE(x.e))}</small></span><span class="tag${off ? " no" : x.nuevo ? "" : " up"}">${off ? "No cargar" : x.nuevo ? "Nueva" : "Actualiza"}</span></button>`; }).join("")}<p class="note">Tocá una fila para no cargarla.</p></section>`
+      : `<section class="card empty">Tu plan ya está al día con este PDF: no hay nada nuevo para cargar.</section>`}
+    ${IMP.noRec.length ? `<section class="card mod"><div class="mh"><h3>No están en tu plan</h3><small>${IMP.noRec.length}</small></div>${IMP.noRec.map((r) => `<div class="row"><span class="nm">${esc(r.nombre)}<small>${esc(r.code)} · ${esc(descE(r.e))}</small></span></div>`).join("")}<p class="note">No se cargan. Si alguna corresponde, cargala a mano desde el plan o las optativas.</p></section>` : ""}
+    <div class="sbtn" style="margin-top:6px"><button class="btn ghost" data-act="impcancel">Cancelar</button><button class="btn" data-act="impok">${IMP.cambios.length ? "Cargar " + (IMP.cambios.length - IMP.off.size) : "Listo"}</button></div>
+    <p class="note">Si ya habías cargado algo más nuevo que el PDF (por ejemplo, una materia aprobada después), se respeta lo tuyo.</p>`;
+  }
+  const steps = [
+    ["Entrá a <b>SIU Guaraní</b> con tu usuario y contraseña.", ""],
+    ["Abrí tu <b>Historia académica</b> (menú <b>Reportes</b>) y generala en <b>PDF</b>.", ""],
+    ["Con el PDF abierto, tocá el botón de <b>descarga</b> que está arriba a la derecha.", pdfBar()],
+    ["Tocá <b>Guardar</b>. Queda en <b>Descargas</b> como <i>historia_academica.pdf</i>. En el celular suele descargarse directo.", ""],
+    ["Volvé acá, tocá <b>Elegir PDF</b> y seleccioná ese archivo.", ""],
+  ];
+  return `${back}<p class="lead">Cargá lo que ya cursaste sin tipear materia por materia. Después solo vas a cargar lo nuevo (o podés volver a importar un PDF actualizado).</p>
+  ${IMP && IMP.st === "err" ? `<div class="card alert" role="alert">${I("warn", 22, 2)}<span>${esc(IMP.msg)}</span></div>` : ""}
+  <section class="card steps"><h3>Cómo descargar tu historia académica</h3><ol>${steps.map(([t, x], n) => `<li><span class="sn">${n + 1}</span><div>${t}${x}</div></li>`).join("")}</ol></section>
+  ${pick("Elegir PDF")}
+  <p class="note">${I("lock", 13, 2)} El PDF se lee en tu dispositivo y no se sube a ningún lado. Solo se guardan las notas que confirmes.</p>`;
+}
+
 function vPerfil() {
   const n = nombre(), ini = (n || USER.email).split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   const lg = DOC.perfil && DOC.perfil.legajo;
@@ -476,6 +594,7 @@ function vPerfil() {
   <section class="card prof"><div class="av">${esc(ini)}</div><div><h3>${esc(n || "Sin nombre")}</h3><small>${esc(USER.email)}</small><small>${lg ? "Legajo " + esc(lg) + " · " : ""}${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</small></div></section>
   <section class="card set">
     <div class="ln"><span>Plan de estudios: ${esc(PLAN.plan)}<small>${esc(PLAN.ord)}. Lo elegiste al crear tu cuenta y no se puede cambiar.</small></span>${I("lock", 18)}</div>
+    <a class="ln" href="#importar"><span>Importar historia académica<small>Cargá tu avance desde el PDF de SIU Guaraní</small></span>${I("chev", 18)}</a>
     <button class="ln" data-act="editperfil"><span>Editar nombre y legajo</span>${I("chev", 18)}</button>
     <button class="ln" data-act="chpass"><span>Cambiar contraseña</span>${I("chev", 18)}</button>
     ${standalone() ? "" : `<button class="ln" data-act="install"><span>Instalar la app<small>Agregala a la pantalla de inicio del celular</small></span>${I("chev", 18)}</button>`}
@@ -490,7 +609,7 @@ function vPerfil() {
 }
 
 const VIEWS = { inicio: [vInicio, "home", "Inicio"], plan: [vPlan, "plan", "Plan"], ingles: [vIngles, "lang", "Inglés"], optativas: [vOpt, "opt", "Optativas"], perfil: [vPerfil, "user", "Perfil"] };
-const SUB = { estadisticas: [vStats, "inicio"] };
+const SUB = { estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"] };
 
 function render(keepFocus) {
   if (!USER || !PLAN) return;
@@ -507,6 +626,7 @@ function route() {
   if (!USER || !PLAN) return;
   const h = location.hash.slice(1);
   view = VIEWS[h] || SUB[h] ? h : "inicio";
+  if (view !== "importar" && IMP && IMP.st !== "busy") IMP = null;
   closeSheet(); render(); window.scrollTo(0, 0);
 }
 
@@ -722,6 +842,7 @@ function toast(m, undo) {
 }
 $("#undo").onclick = () => {
   if (!LAST) return;
+  if (LAST.batch) { applyBatch(LAST.batch.map((x) => [x.code, x.prev ? { ...x.prev } : { del: true }]), "Importación deshecha", false); $("#toast").classList.remove("show"); return; }
   const { code, prev } = LAST;
   setItem(code, prev ? { ...prev } : { del: true }, "Cambio deshecho", false);
   $("#toast").classList.remove("show");
@@ -771,6 +892,9 @@ document.addEventListener("click", async (e) => {
     for (const c of Object.keys(DOC.items)) { const e2 = { del: true, t: now }; DOC.items[c] = e2; PENDING.items[c] = e2; }
     saveLocal(); render(); toast("Se borraron tus notas"); flush();
   }
+  else if (a === "impok") confirmImport();
+  else if (a === "imptog") { const c = b.dataset.c; if (IMP.off.has(c)) IMP.off.delete(c); else IMP.off.add(c); render(true); }
+  else if (a === "impcancel") { IMP = null; render(); }
   else if (a === "pickplan") { PICK = b.dataset.p; renderPlanPick(); }
   else if (a === "confplan") { if (PICK) choosePlan(PICK); }
   else if (a === "logout") {
@@ -789,6 +913,7 @@ document.addEventListener("submit", async (e) => {
     catch (x) { $("#cperr").textContent = authMsg(x); }
   }
 });
+document.addEventListener("change", (e) => { if (e.target.id === "hfile") { const f = e.target.files && e.target.files[0]; e.target.value = ""; readHistoria(f); } });
 document.addEventListener("input", (e) => {
   if (e.target.id === "q") { F.q = e.target.value; render(true); }
   else if (e.target.id === "oq") { OQ.q = e.target.value; render(true); }

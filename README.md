@@ -13,6 +13,10 @@ Planes disponibles:
   Correlativas según la Res. 404/2023-CD (vigente desde el 04/03/2024), incluida la regla por bloque del Art. 3:
   para cursar el semestre i hay que tener aprobado todo el semestre i − 4.
 
+Importar historia académica: el estudiante carga el PDF de "Historia académica" de SIU Guaraní y la app
+completa su situación (aprobadas con nota y forma, regulares, cursando). El PDF se lee en el navegador con pdf.js
+(`src/historia.js`); no se sube a ningún servidor. Antes de guardar se muestra una vista previa para confirmar.
+
 Secciones: Inicio (avance, próximos exámenes, materias que podés cursar), Plan, Inglés, Optativas, Perfil y Estadísticas
 (promedio, simulador de promedio, distribución de notas, avance por año, horas y créditos).
 
