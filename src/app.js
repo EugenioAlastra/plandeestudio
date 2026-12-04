@@ -75,7 +75,16 @@ const stOf = (c) => { const e = DOC.items[c]; return e && !e.del ? e : { s: "P" 
 const isMine = (c) => { const e = DOC.items[c]; return !!(e && !e.del); };
 const mineItems = () => OPT.filter((i) => isMine(i.c));
 // Optativas que cuentan para el usuario: los 3 espacios del Plan 2023 o las elegidas del catálogo (Plan 110).
-const optList = () => (SLOT() ? SLOTS : mineItems());
+// Plan 2023: optativas/electivas extra (más allá de las 3 del plan), códigos 23-51 a 23-69.
+const EXTRA = /^23-(5[1-9]|6\d)$/;
+function extras() {
+  if (!SLOT()) return [];
+  return Object.keys(DOC.items).filter((c) => EXTRA.test(c) && isMine(c)).sort().map((c, n) => {
+    const it = { c, k: "Extra " + (n + 1), n: DOC.items[c].on || "Optativa / Electiva extra", h: PLAN.optHoras, cr: PLAN.optCred, kind: "sl", extra: true };
+    BY[c] = it; return it;
+  });
+}
+const optList = () => (SLOT() ? SLOTS.concat(extras()) : mineItems());
 const allItems = () => REQ.concat(optList());
 const unid = () => (SLOT() ? "espacios" : "materias");
 const optUnits = () => (SLOT() ? SLOTS.length : Math.round(PLAN.optPtsReq / 25));
@@ -182,7 +191,7 @@ function stats() {
   // Plan 110: puntos de optativas (25 c/u). Plan 2023: cantidad de espacios optativos aprobados.
   const pts = slot ? optA.length : optA.reduce((s, i) => s + (i.pts || per), 0);
   const total = REQ.length + optUnits();
-  const done = A(REQ).length + (slot ? optA.length : Math.min(pts, req) / per);
+  const done = A(REQ).length + (slot ? Math.min(optA.length, req) : Math.min(pts, req) / per);
   const gr = list.filter((i) => stOf(i.c).s === "A" && stOf(i.c).nota != null).map((i) => ({ i, n: +stOf(i.c).nota, o: stOf(i.c).o }));
   const avg = gr.length ? gr.reduce((a, g) => a + g.n, 0) / gr.length : null;
   const enCurso = cnt.C + cnt.R;
@@ -196,7 +205,7 @@ function stats() {
 /* ---------- correlativas (régimen de la Facultad en planes/<id>.json "cor"; si falta, plazos de inglés de la Ord. 110/04) ---------- */
 const hasCor = () => !!PLAN.cor && Object.keys(PLAN.cor).length > 0;
 const ingBy = (w) => ING.find((i) => i.n.toLowerCase().includes(w));
-const inSem = (i) => i.kind === "ob" || i.kind === "sl";
+const inSem = (i) => (i.kind === "ob" || i.kind === "sl") && !i.extra;
 function reqsOf(i) {
   if (!inSem(i)) return [];
   const out = [], cor = (PLAN.cor || {})[i.c] || {};
@@ -310,16 +319,16 @@ function scene() {
   </svg>`;
 }
 function lots(pts, req) {
-  const n = Math.round(req / 25);
+  const base = Math.round(req / 25), n = Math.max(base, Math.ceil(pts / 25));
   return `<div class="lots">${Array.from({ length: n }, (_, i) => {
-    const f = Math.max(0, Math.min(1, (pts - i * 25) / 25));
-    return `<div class="lot${f >= 1 ? " full" : ""}" data-tip="Lote ${i + 1}: ${fmt(f * 25)} de 25 pts"><i style="height:${f * 100}%"></i><b class="${f ? "" : "mt"}">${f >= 1 ? "✓" : f ? fmt(f * 25) : "+25"}</b><small>Lote ${i + 1}</small></div>`;
+    const f = Math.max(0, Math.min(1, (pts - i * 25) / 25)), x = i >= base;
+    return `<div class="lot${f >= 1 ? " full" : ""}${x ? " xtra" : ""}" data-tip="${x ? "Extra" : "Lote " + (i + 1)}: ${fmt(f * 25)} de 25 pts"><i style="height:${f * 100}%"></i><b class="${f ? "" : "mt"}">${f >= 1 ? "✓" : f ? fmt(f * 25) : "+25"}</b><small>${x ? "Extra" : "Lote " + (i + 1)}</small></div>`;
   }).join("")}</div>`;
 }
 const row = (i) => {
   // "A": aprobada sin nota (equivalencia); no entra en el promedio.
   const t = stOf(i.c), b = t.s === "A" ? (t.nota != null ? fmt(t.nota) : "A") : SL[t.s];
-  const meta = [t.on ? "Cursaste: " + t.on : null, i.k || i.c, i.t || null, i.h ? i.h + " hs" : null, i.cr ? i.cr + " cr" : null, i.pts ? fmt(i.pts) + " pts" : null].filter(Boolean).join(" · ");
+  const meta = [t.on && !i.extra ? "Cursaste: " + t.on : null, i.k || i.c, i.t || null, i.h ? i.h + " hs" : null, i.cr ? i.cr + " cr" : null, i.pts ? fmt(i.pts) + " pts" : null].filter(Boolean).join(" · ");
   const lock = t.s === "P" && inSem(i) && !canCursar(i);
   const ex = t.s !== "A" && t.px && t.px.f && parseD(t.px.f) >= today0() ? ` · <span class="exd">${esc(t.px.k || "Examen")} ${esc(fdate(t.px.f))}</span>` : "";
   return `<button class="row" data-act="edit" data-c="${esc(i.c)}"><span class="dot ${t.s}"></span><span class="nm">${esc(i.n)}<small>${esc(meta)}${t.s === "A" && t.o ? " · " + esc(t.o) : ""}${ex}</small></span>${lock ? `<span class="lk" title="Te faltan correlativas">${I("lock", 16, 2)}</span>` : ""}<span class="badge ${t.s}">${b}</span></button>`;
@@ -402,7 +411,7 @@ function vOpt() {
   const tf = [["all", "Todas"], ["Materia", "Materias"], ["Taller", "Talleres"], ["Actividad Extracurricular", "Extracurriculares"]];
   const res = OPT.filter((i) => !isMine(i.c) && (OQ.t === "all" || i.t === OQ.t) && (!q || (i.n + " " + i.c).toLowerCase().includes(q)));
   const mine = mineItems(), falta = Math.max(0, k.req - k.pts);
-  return `<h1 class="ttl">Optativas</h1><p class="lead">Cada optativa aprobada suma puntos. Necesitás ${k.req} pts para recibirte${falta ? `: te faltan ${fmt(falta)} pts (unas ${Math.ceil(falta / 25)} optativas).` : ". ¡Ya los tenés!"}</p>
+  return `<h1 class="ttl">Optativas</h1><p class="lead">Cada optativa aprobada suma puntos. Necesitás ${k.req} pts para recibirte${falta ? `: te faltan ${fmt(falta)} pts (unas ${Math.ceil(falta / 25)} optativas).` : k.pts > k.req ? `. ¡Ya los superaste! Llevás ${fmt(k.pts - k.req)} pts extra: también suman a tu promedio.` : ". ¡Ya los tenés! Si querés, podés seguir sumando optativas: cuentan para tu promedio."}</p>
   <div class="mh"><b style="font-size:22px">${fmt(k.pts)} <small style="font-size:14px;color:var(--mute)">de ${k.req} pts</small></b><small>Cada lote = 1 optativa</small></div>
   ${lots(k.pts, k.req)}
   <section class="card mod"><div class="mh"><h3>Mis optativas</h3><small>${mine.length} elegida${mine.length === 1 ? "" : "s"}</small></div>${mine.length ? mine.map(row).join("") : `<div class="empty">Todavía no elegiste optativas. Buscalas en el catálogo y tocá +.</div>`}</section>
@@ -414,12 +423,14 @@ function vOpt() {
 }
 
 function vOptSlots() {
-  const k = stats(), falta = Math.max(0, k.req - k.pts);
-  const lots3 = `<div class="lots">${SLOTS.map((i, n) => { const ok = stOf(i.c).s === "A"; return `<div class="lot${ok ? " full" : ""}" data-tip="${esc(i.n)}: ${ok ? "aprobada" : "pendiente"}"><i style="height:${ok ? 100 : 0}%"></i><b class="${ok ? "" : "mt"}">${ok ? "✓" : "+4 cr"}</b><small>${["I", "II", "III"][n] || n + 1}</small></div>`; }).join("")}</div>`;
-  return `<h1 class="ttl">Optativas</h1><p class="lead">El plan tiene ${k.req} espacios optativos o electivos de ${PLAN.optHoras} hs (${PLAN.optCred} créditos) cada uno${falta ? `: te falta${falta > 1 ? "n" : ""} ${falta}.` : ". ¡Ya los tenés!"}</p>
+  const k = stats(), falta = Math.max(0, k.req - k.pts), ex = extras();
+  const lots3 = `<div class="lots">${SLOTS.concat(ex).map((i, n) => { const ok = stOf(i.c).s === "A", x = !!i.extra; return `<div class="lot${ok ? " full" : ""}${x ? " xtra" : ""}" data-tip="${esc(i.n)}: ${ok ? "aprobada" : "pendiente"}"><i style="height:${ok ? 100 : 0}%"></i><b class="${ok ? "" : "mt"}">${ok ? "✓" : "+4 cr"}</b><small>${x ? "Extra" : ["I", "II", "III"][n] || n + 1}</small></div>`; }).join("")}</div>`;
+  const extraTxt = k.pts > k.req ? ` ¡Ya los superaste! Llevás ${k.pts - k.req} extra: también ${k.pts - k.req > 1 ? "suman" : "suma"} a tu promedio.` : ". ¡Ya los tenés! Si querés, podés sumar más: cuentan para tu promedio.";
+  return `<h1 class="ttl">Optativas</h1><p class="lead">El plan tiene ${k.req} espacios optativos o electivos de ${PLAN.optHoras} hs (${PLAN.optCred} créditos) cada uno${falta ? `: te falta${falta > 1 ? "n" : ""} ${falta}.` : "." + extraTxt}</p>
   <div class="mh"><b style="font-size:22px">${k.pts} <small style="font-size:14px;color:var(--mute)">de ${k.req}</small></b><small>${k.pts * PLAN.optCred} de ${k.req * PLAN.optCred} créditos</small></div>
   ${lots3}
-  <section class="card mod"><div class="mh"><h3>Mis optativas</h3><small>Tocá para cargarlas</small></div>${SLOTS.map(row).join("")}</section>
+  <section class="card mod"><div class="mh"><h3>Mis optativas</h3><small>Tocá para cargarlas</small></div>${SLOTS.concat(ex).map(row).join("")}
+  <button class="addx" data-act="addextra">+ Agregar otra optativa / electiva</button></section>
   <section class="card rules" style="margin-top:14px"><div>${I("key", 20, 2)}<span><b>Optativas</b>: las ofrece la Facultad.</span></div><div>${I("key", 20, 2)}<span><b>Electivas</b>: las elegís entre propuestas de la UNCuyo u otras universidades, acordes al perfil de la carrera.</span></div><div>${I("key", 20, 2)}<span>Vale una de más horas o créditos, pero el excedente <b>no se acumula</b> para otra.</span></div><small>${esc(PLAN.ord)}, apartado 5.9</small></section>`;
 }
 
@@ -637,7 +648,7 @@ function openEdit(c) {
 }
 function drawEdit() {
   const i = BY[E.c];
-  const where = i.kind === "op" ? "Optativa · " + esc(i.t) + " · " + fmt(i.pts) + " pts" : i.kind === "in" ? "Inglés · " + i.h + " hs" : esc(PLAN.mods[i.mod].name) + (i.h ? " · " + i.h + " hs" : "") + (i.cr ? " · " + i.cr + " créditos" : "");
+  const where = i.extra ? "Optativa / electiva extra · " + i.h + " hs · " + i.cr + " créditos" : i.kind === "op" ? "Optativa · " + esc(i.t) + " · " + fmt(i.pts) + " pts" : i.kind === "in" ? "Inglés · " + i.h + " hs" : esc(PLAN.mods[i.mod].name) + (i.h ? " · " + i.h + " hs" : "") + (i.cr ? " · " + i.cr + " créditos" : "");
   const rq = reqsOf(i), rd = rendirOf(i), un = hasCor() && i.kind !== "op" ? unlocks(i.c) : [];
   const corHtml = !inSem(i) ? "" : `<span class="lbl">Correlativas para cursar${hasCor() && PLAN.corFuente ? ` <small class="src">${esc(PLAN.corFuente)}</small>` : ""}</span>${rq.length ? `<ul class="reqs">${rq.map((r) => `<li class="${r.ok ? "ok" : "no"}">${I(r.ok ? "check" : "lock", 16, 2)}<span>${esc(r.n)} <small>${r.blk ? "aprobado · " + esc(r.blk) : r.need === "A" ? "aprobada" : "regular"}${r.ord ? " · Ord. 110/04" : ""}</small></span></li>`).join("")}</ul>` : ""}
     ${!hasCor() ? `<p class="hint">${PLAN.id === "2004" && /introducci/i.test(i.n) ? "No tiene correlativas (Ord. 110/04)." : "El régimen de correlativas de la Facultad todavía no está cargado en la app."}</p>` : !rq.length ? `<p class="hint">No tiene correlativas.</p>` : ""}
@@ -656,7 +667,7 @@ function drawEdit() {
   ${corHtml}${unHtml}
   <div class="err" id="eerr"></div>
   <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="esave">Guardar</button></div>
-  ${i.kind === "op" ? `<button class="danger" data-act="rmopt">Quitar de mis optativas</button>` : ""}`);
+  ${i.kind === "op" || i.extra ? `<button class="danger" data-act="rmopt">Quitar de mis optativas</button>` : ""}`);
 }
 function readForm() {
   const n = $("#en"), f = $("#ef"), o = $("#eo"), px = $("#epx"), pk = $("#epk"), on = $("#eon");
@@ -730,6 +741,13 @@ document.addEventListener("click", async (e) => {
   else if (a === "es") { readForm(); E.s = b.dataset.s; if (E.s === "A" && !E.o) E.o = "Examen"; drawEdit(); }
   else if (a === "en") { readForm(); if (b.dataset.n === "A") { E.nota = ""; E.o = "Equivalencia"; } else E.nota = b.dataset.n; drawEdit(); }
   else if (a === "esave") saveEdit();
+  else if (a === "addextra") {
+    let n = 51; while (n < 70 && isMine("23-" + n)) n++;
+    if (n >= 70) { toast("Llegaste al máximo de optativas extra."); return; }
+    const c = "23-" + n;
+    BY[c] = { c, k: "Extra", n: "Optativa / Electiva extra", h: PLAN.optHoras, cr: PLAN.optCred, kind: "sl", extra: true };
+    openEdit(c);
+  }
   else if (a === "rmopt") { const c = E.c; closeSheet(); setItem(c, { del: true }, "Optativa quitada"); }
   else if (a === "addopt") setItem(b.dataset.c, { s: "P", nota: null, o: "", f: "" }, "Agregada a mis optativas");
   else if (a === "amode") { AUTH.mode = b.dataset.m; AUTH.err = ""; AUTH.msg = ""; renderAuth(); }
