@@ -196,8 +196,9 @@ function stats() {
 /* ---------- correlativas (régimen de la Facultad en planes/<id>.json "cor"; si falta, plazos de inglés de la Ord. 110/04) ---------- */
 const hasCor = () => !!PLAN.cor && Object.keys(PLAN.cor).length > 0;
 const ingBy = (w) => ING.find((i) => i.n.toLowerCase().includes(w));
+const inSem = (i) => i.kind === "ob" || i.kind === "sl";
 function reqsOf(i) {
-  if (i.kind !== "ob") return [];
+  if (!inSem(i)) return [];
   const out = [], cor = (PLAN.cor || {})[i.c] || {};
   const add = (c, need, ord) => {
     const t = BY[c]; if (!t || out.some((r) => r.c === c)) return;
@@ -206,6 +207,12 @@ function reqsOf(i) {
   };
   (cor.cr || []).forEach((c) => add(c, "R"));
   (cor.ca || []).forEach((c) => add(c, "A"));
+  // Regla por bloque (Plan 2023): para cursar el semestre i, todo el semestre i-N aprobado.
+  const B = PLAN.reglaBloque, bm = i.mod - (B || 0);
+  if (B && bm >= 0 && PLAN.mods[bm] && /semestre/i.test(PLAN.mods[i.mod].name)) {
+    const all = SEMI.filter((x) => x.mod === bm), a = all.filter((x) => stOf(x.c).s === "A").length;
+    out.push({ c: null, n: "Todo el " + PLAN.mods[bm].name, need: "A", blk: `${a} de ${all.length} aprobadas`, ok: a === all.length });
+  }
   // Sin el régimen de correlativas cargado, al menos se aplican los plazos de inglés de la ordenanza.
   if (hasCor()) return out;
   const sem = i.mod + 1, R = PLAN.reglas || {}, it = ingBy("técnico"), ic = ingBy("coloquial");
@@ -312,7 +319,7 @@ function lots(pts, req) {
 const row = (i) => {
   const t = stOf(i.c), b = t.s === "A" ? (t.nota != null ? fmt(t.nota) : "✓") : SL[t.s];
   const meta = [t.on ? "Cursaste: " + t.on : null, i.k || i.c, i.t || null, i.h ? i.h + " hs" : null, i.cr ? i.cr + " cr" : null, i.pts ? fmt(i.pts) + " pts" : null].filter(Boolean).join(" · ");
-  const lock = t.s === "P" && i.kind === "ob" && !canCursar(i);
+  const lock = t.s === "P" && inSem(i) && !canCursar(i);
   const ex = t.s !== "A" && t.px && t.px.f && parseD(t.px.f) >= today0() ? ` · <span class="exd">${esc(t.px.k || "Examen")} ${esc(fdate(t.px.f))}</span>` : "";
   return `<button class="row" data-act="edit" data-c="${esc(i.c)}"><span class="dot ${t.s}"></span><span class="nm">${esc(i.n)}<small>${esc(meta)}${t.s === "A" && t.o ? " · " + esc(t.o) : ""}${ex}</small></span>${lock ? `<span class="lk" title="Te faltan correlativas">${I("lock", 16, 2)}</span>` : ""}<span class="badge ${t.s}">${b}</span></button>`;
 };
@@ -329,7 +336,7 @@ function vInicio() {
   if (it && R.ingTecnicoAntesSem && stOf(it.c).s !== "A" && semAct >= R.ingTecnicoAntesSem - 1) alerts.push(`Acreditá <b>Inglés Técnico</b> antes de empezar el ${R.ingTecnicoAntesSem}º semestre.`);
   if (ic && R.ingColoquialAntesSem && stOf(ic.c).s !== "A" && semAct >= R.ingColoquialAntesSem - 1) alerts.push(`Acreditá <b>Inglés Coloquial</b> antes de empezar el ${R.ingColoquialAntesSem}º semestre.`);
   const up = upcoming().slice(0, 3);
-  const disp = hasCor() ? OB.filter((i) => stOf(i.c).s === "P" && canCursar(i)) : [];
+  const disp = hasCor() ? SEMI.filter((i) => stOf(i.c).s === "P" && canCursar(i)) : [];
   const showInstall = !standalone() && (installEvt || IOS) && !localStorage.getItem("miplan:noinstall");
   return `${showInstall ? `<div class="card banner"><img src="/icons/logo-96.png" alt=""><p><b>Instalá la app</b>Tenela en tu pantalla de inicio como cualquier app.</p><button class="btn" data-act="install" style="min-height:40px;padding:0 14px">Instalar</button><button class="x" data-act="noinstall" aria-label="Cerrar">×</button></div>` : ""}
   <button class="chip" data-act="go" data-v="perfil">${I("cap", 26, 1.6)}<span><small>${first ? "Hola, " + esc(first) : "Mi carrera"}</small><strong>${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</strong></span></button>
@@ -631,7 +638,7 @@ function drawEdit() {
   const i = BY[E.c];
   const where = i.kind === "op" ? "Optativa · " + esc(i.t) + " · " + fmt(i.pts) + " pts" : i.kind === "in" ? "Inglés · " + i.h + " hs" : esc(PLAN.mods[i.mod].name) + (i.h ? " · " + i.h + " hs" : "") + (i.cr ? " · " + i.cr + " créditos" : "");
   const rq = reqsOf(i), rd = rendirOf(i), un = hasCor() && i.kind !== "op" ? unlocks(i.c) : [];
-  const corHtml = i.kind !== "ob" ? "" : `<span class="lbl">Correlativas para cursar</span>${rq.length ? `<ul class="reqs">${rq.map((r) => `<li class="${r.ok ? "ok" : "no"}">${I(r.ok ? "check" : "lock", 16, 2)}<span>${esc(r.n)} <small>${r.need === "A" ? "aprobada" : "regular"}${r.ord ? " · Ord. 110/04" : ""}</small></span></li>`).join("")}</ul>` : ""}
+  const corHtml = !inSem(i) ? "" : `<span class="lbl">Correlativas para cursar${hasCor() && PLAN.corFuente ? ` <small class="src">${esc(PLAN.corFuente)}</small>` : ""}</span>${rq.length ? `<ul class="reqs">${rq.map((r) => `<li class="${r.ok ? "ok" : "no"}">${I(r.ok ? "check" : "lock", 16, 2)}<span>${esc(r.n)} <small>${r.blk ? "aprobado · " + esc(r.blk) : r.need === "A" ? "aprobada" : "regular"}${r.ord ? " · Ord. 110/04" : ""}</small></span></li>`).join("")}</ul>` : ""}
     ${!hasCor() ? `<p class="hint">${PLAN.id === "2004" && /introducci/i.test(i.n) ? "No tiene correlativas (Ord. 110/04)." : "El régimen de correlativas de la Facultad todavía no está cargado en la app."}</p>` : !rq.length ? `<p class="hint">No tiene correlativas.</p>` : ""}
     ${rd.length ? `<span class="lbl">Para aprobarla también necesitás</span><ul class="reqs">${rd.map((r) => `<li class="${r.ok ? "ok" : "no"}">${I(r.ok ? "check" : "lock", 16, 2)}<span>${esc(r.n)} <small>aprobada</small></span></li>`).join("")}</ul>` : ""}
 `;

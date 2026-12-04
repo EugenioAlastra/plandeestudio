@@ -3,6 +3,8 @@
 Fuente: Ord. 7/2023-CD de la Facultad de Ingeniería, ratificada por Ord. 96/2023-CS (UNCuyo),
 Anexo I, apartado 6 "Distribución curricular" (horas totales y créditos de cada espacio).
 
+Correlativas: src/correlativas-2023.json (Res. 404/2023-CD, Anexo I, vigente desde el 04/03/2024).
+
 Uso: python3 src/plan2023.py public/planes/2023.json
 """
 import json, os, sys
@@ -63,6 +65,8 @@ out = {
     "ord": "Ord. 7/2023-CD (ratificada por Ord. 96/2023-CS)", "ordCorta": "Ord. 7/23-CD",
     "optMode": "slots", "optHoras": 45, "optCred": 4, "horasTot": hs, "credTot": cr,
     "mods": mods, "ing": [], "opts": [], "cor": cor,
+    # Res. 404/2023-CD, Art. 3: para cursar el semestre i hay que tener aprobado todo el semestre i-4.
+    "reglaBloque": 4, "corFuente": "Res. 404/2023-CD",
 }
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     json.dump(out, f, ensure_ascii=False, separators=(",", ":"))

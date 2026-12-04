@@ -10,7 +10,8 @@ Planes disponibles:
   con el régimen de correlativas del SIU (para cursar y para aprobar).
 - **Plan 2023** (Ord. 7/2023-CD, ratificada por Ord. 96/2023-CS): 47 espacios obligatorios (incluye Inglés I, II y III y la
   Práctica de Actividad Física Saludable) y 3 optativas/electivas de 45 hs. 3.886 hs y 315 créditos.
-  La ordenanza no fija las correlativas: se cargan en `src/correlativas-2023.json` cuando la Facultad las publique.
+  Correlativas según la Res. 404/2023-CD (vigente desde el 04/03/2024), incluida la regla por bloque del Art. 3:
+  para cursar el semestre i hay que tener aprobado todo el semestre i − 4.
 
 Secciones: Inicio (avance, próximos exámenes, materias que podés cursar), Plan, Inglés, Optativas, Perfil y Estadísticas
 (promedio, simulador de promedio, distribución de notas, avance por año, horas y créditos).

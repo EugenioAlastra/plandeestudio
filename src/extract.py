@@ -67,7 +67,7 @@ cor = json.load(open(cor_path, encoding="utf-8")) if os.path.exists(cor_path) el
 out = {"id": "2004", "carrera": "Ingeniería Industrial", "plan": "Plan 110", "anio": 2004, "ord": "Ord. 110/2004-CS", "ordCorta": "Ord. 110/04",
        "optMode": "pts", "optPtsReq": 100, "optHoras": 60,
        "reglas": {"ingTecnicoAntesSem": 7, "ingColoquialAntesSem": 9},
-       "mods": mods, "ing": ing, "opts": opts, "cor": cor}
+       "mods": mods, "ing": ing, "opts": opts, "cor": cor, "corFuente": "SIU Guaraní (Propuesta 252, Plan 110)"}
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
 sin_h = [i["n"] for m in mods for i in m["items"] if "h" not in i] + [i["n"] for i in ing if "h" not in i]
