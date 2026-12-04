@@ -7,7 +7,7 @@ export const FORMATOS = {
   wide: { w: 1920, h: 1080, nombre: "Computadora", sub: "Horizontal · 16:9" },
 };
 
-const RED = "#e5242b", INK = "#f4f5f7", MUTE = "#9aa0a9", FONT = "Poppins, system-ui, sans-serif";
+const RED = "#1b84b0", INK = "#f4f5f7", MUTE = "#9aa0a9", FONT = "Poppins, system-ui, sans-serif";
 
 function gearPath(cx, cy, n, ro, ri) {
   const step = (2 * Math.PI) / n, pts = [];
@@ -18,15 +18,11 @@ function gearPath(cx, cy, n, ro, ri) {
   return new Path2D("M" + pts.map((q) => q[0].toFixed(1) + " " + q[1].toFixed(1)).join("L") + "Z");
 }
 
-let assets = null;
-async function loadAssets() {
-  if (assets) return assets;
+let fontsOk = false;
+async function fontsReady() {
+  if (fontsOk) return;
   try { await Promise.all(["400", "600", "700", "800"].map((w) => document.fonts.load(`${w} 40px Poppins`))); } catch { /* usa la fuente del sistema */ }
-  const logo = new Image();
-  logo.src = "/icons/icon-192.png";
-  try { await logo.decode(); } catch { /* sin logo */ }
-  assets = { logo: logo.complete && logo.naturalWidth ? logo : null };
-  return assets;
+  fontsOk = true;
 }
 
 const font = (w, px) => `${w} ${Math.round(px)}px ${FONT}`;
@@ -52,10 +48,10 @@ function fitLines(ctx, text, maxW, size, weight, maxLines, minSize) {
 function background(ctx, W, H) {
   ctx.fillStyle = "#050506"; ctx.fillRect(0, 0, W, H);
   const g = ctx.createRadialGradient(W * 0.9, -H * 0.05, 0, W * 0.9, -H * 0.05, Math.max(W, H) * 0.75);
-  g.addColorStop(0, "rgba(229,36,43,.34)"); g.addColorStop(1, "rgba(229,36,43,0)");
+  g.addColorStop(0, "rgba(27,132,176,.34)"); g.addColorStop(1, "rgba(27,132,176,0)");
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   const g2 = ctx.createRadialGradient(0, H, 0, 0, H, Math.max(W, H) * 0.6);
-  g2.addColorStop(0, "rgba(229,36,43,.12)"); g2.addColorStop(1, "rgba(229,36,43,0)");
+  g2.addColorStop(0, "rgba(27,132,176,.12)"); g2.addColorStop(1, "rgba(27,132,176,0)");
   ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = "rgba(255,255,255,.035)"; ctx.lineWidth = 1;
   for (let x = 0; x <= W; x += 40) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); ctx.stroke(); }
@@ -64,30 +60,17 @@ function background(ctx, W, H) {
   ctx.fillStyle = "rgba(255,255,255,.028)"; ctx.fill(gearPath(W - r * 0.35, H - r * 0.3, 14, r, r * 0.85));
 }
 
-function header(ctx, W, s, pad, card, A) {
-  const L = 84 * s, y = pad;
-  if (A.logo) { ctx.save(); rrect(ctx, pad, y, L, L, 22 * s); ctx.clip(); ctx.drawImage(A.logo, pad, y, L, L); ctx.restore(); }
-  ctx.textBaseline = "middle"; ctx.textAlign = "left";
-  ctx.font = font(800, 44 * s); ctx.fillStyle = INK; ctx.fillText("Mi", pad + L + 22 * s, y + L / 2);
-  const mw = ctx.measureText("Mi ").width;
-  ctx.fillStyle = RED; ctx.fillText("Plan", pad + L + 22 * s + mw, y + L / 2);
-  ctx.textAlign = "right";
+// Encabezado: solo el nombre (si se eligió mostrarlo) y la carrera. Sin marcas ni enlaces.
+function header(ctx, W, s, pad, card) {
+  const y = pad;
+  ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
   if (card.nombre) {
-    ctx.font = font(700, 32 * s); ctx.fillStyle = INK; ctx.fillText(card.nombre, W - pad, y + L / 2 - 18 * s);
-    ctx.font = font(400, 24 * s); ctx.fillStyle = MUTE; ctx.fillText(card.carrera, W - pad, y + L / 2 + 20 * s);
-  } else {
-    ctx.font = font(500, 26 * s); ctx.fillStyle = MUTE; ctx.fillText(card.carrera, W - pad, y + L / 2);
+    ctx.font = font(700, 36 * s); ctx.fillStyle = INK; ctx.fillText(card.nombre, pad, y + 36 * s);
+    ctx.font = font(400, 26 * s); ctx.fillStyle = MUTE; ctx.fillText(card.carrera, pad, y + 76 * s);
+    return y + 84 * s;
   }
-  return y + L;
-}
-
-function footer(ctx, W, H, s, pad) {
-  ctx.textBaseline = "alphabetic"; ctx.textAlign = "center";
-  ctx.font = font(500, 26 * s); ctx.fillStyle = MUTE;
-  ctx.fillText("Seguí tu carrera con Mi Plan", W / 2, H - pad - 40 * s);
-  ctx.font = font(700, 30 * s); ctx.fillStyle = INK;
-  ctx.fillText("mi-plan-de-estudios.netlify.app", W / 2, H - pad);
-  return H - pad - 80 * s;
+  ctx.font = font(500, 28 * s); ctx.fillStyle = MUTE; ctx.fillText(card.carrera, pad, y + 30 * s);
+  return y + 36 * s;
 }
 
 // Gráfico central: anillo de avance con engranaje, círculo de nota o insignias de logros.
@@ -100,7 +83,7 @@ function graphic(ctx, cx, cy, size, gr, ico) {
     const p = Math.max(0, Math.min(1, gr.p));
     if (p > 0) {
       const a0 = -Math.PI / 2, a1 = a0 + p * Math.PI * 2;
-      const lg = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R); lg.addColorStop(0, "#ff4a50"); lg.addColorStop(1, "#b5121a");
+      const lg = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R); lg.addColorStop(0, "#4cb8e8"); lg.addColorStop(1, "#0f5d7d");
       ctx.beginPath(); ctx.arc(cx, cy, R * 0.92, a0, a1); ctx.strokeStyle = lg; ctx.lineCap = "round"; ctx.lineWidth = size * 0.05; ctx.stroke(); ctx.lineCap = "butt";
       const px = cx + R * 0.92 * Math.cos(a1), py = cy + R * 0.92 * Math.sin(a1);
       ctx.fillStyle = RED; ctx.fill(gearPath(px, py, 9, size * 0.06, size * 0.045));
@@ -108,8 +91,8 @@ function graphic(ctx, cx, cy, size, gr, ico) {
     }
     center(ctx, cx, cy, size, gr);
   } else if (gr.type === "nota") {
-    const lg = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R); lg.addColorStop(0, "#ff3b41"); lg.addColorStop(1, "#8f0d13");
-    ctx.save(); ctx.shadowColor = "rgba(229,36,43,.55)"; ctx.shadowBlur = size * 0.12;
+    const lg = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R); lg.addColorStop(0, "#3aa9da"); lg.addColorStop(1, "#0b4c68");
+    ctx.save(); ctx.shadowColor = "rgba(27,132,176,.55)"; ctx.shadowBlur = size * 0.12;
     ctx.fillStyle = lg; ctx.fill(gearPath(cx, cy, 18, R * 0.95, R * 0.84)); ctx.restore();
     ctx.beginPath(); ctx.arc(cx, cy, R * 0.74, 0, Math.PI * 2); ctx.fillStyle = "#121418"; ctx.fill();
     ctx.beginPath(); ctx.arc(cx, cy, R * 0.74, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,.12)"; ctx.lineWidth = size * 0.01; ctx.stroke();
@@ -120,7 +103,7 @@ function graphic(ctx, cx, cy, size, gr, ico) {
     const top = cy - (rows * ch) / 2;
     list.forEach((b, i) => {
       const bx = cx - size / 2 + cw * (i % cols) + cw / 2, by = top + ch * Math.floor(i / cols) + d / 2 + ch * 0.04;
-      const lg = ctx.createLinearGradient(bx - d / 2, by - d / 2, bx + d / 2, by + d / 2); lg.addColorStop(0, "#ff4a50"); lg.addColorStop(1, "#8f0d13");
+      const lg = ctx.createLinearGradient(bx - d / 2, by - d / 2, bx + d / 2, by + d / 2); lg.addColorStop(0, "#4cb8e8"); lg.addColorStop(1, "#0b4c68");
       ctx.fillStyle = lg; ctx.fill(gearPath(bx, by, 10, d / 2, d * 0.43));
       ctx.beginPath(); ctx.arc(bx, by, d * 0.33, 0, Math.PI * 2); ctx.fillStyle = "#15171b"; ctx.fill();
       if (ico[b.icon]) {
@@ -181,10 +164,11 @@ function textBlock(ctx, x, y, w, s, card, align, draw) {
 export async function drawCard(canvas, fmtKey, card, ico) {
   const F = FORMATOS[fmtKey], W = F.w, H = F.h;
   canvas.width = W; canvas.height = H;
-  const ctx = canvas.getContext("2d"), A = await loadAssets();
+  const ctx = canvas.getContext("2d");
+  await fontsReady();
   background(ctx, W, H);
   const s = fmtKey === "story" ? 1 : fmtKey === "square" ? 0.8 : 0.92, pad = (fmtKey === "story" ? 80 : 60) * s;
-  const top = header(ctx, W, s, pad, card, A) + 30 * s, bottom = footer(ctx, W, H, s, pad) - 20 * s;
+  const top = header(ctx, W, s, pad, card) + 30 * s, bottom = H - pad;
   const statsH = card.stats && card.stats.length ? 132 * s : 0;
   if (fmtKey === "wide") {
     const size = Math.min(bottom - top, 640), gx = pad + size / 2 + 40;

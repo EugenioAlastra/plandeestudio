@@ -50,28 +50,30 @@ const PLANES = [
 ];
 const SLOT = () => PLAN && PLAN.optMode === "slots";
 let USER = null;
-let DOC = { items: {}, perfil: {} };
-let PENDING = { items: {}, perfil: null };
+let DOC = { items: {}, perfil: {}, ev: {} };
+let PENDING = { items: {}, perfil: null, ev: {} };
 let view = "inicio";
 const F = { s: "all", q: "" }, OQ = { q: "", t: "all" };
 const AUTH = { mode: "login", err: "", msg: "" };
-let E = null, LAST = null, installEvt = null;
+let E = null, EV = null, LAST = null, installEvt = null;
 const IOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
 const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
 const lsKey = () => "miplan:" + USER.id;
 function loadLocal() {
-  DOC = { items: {}, perfil: {} }; PENDING = { items: {}, perfil: null };
+  DOC = { items: {}, perfil: {}, ev: {} }; PENDING = { items: {}, perfil: null, ev: {} };
   try {
     const o = JSON.parse(localStorage.getItem(lsKey()));
     if (o && o.doc) { DOC = o.doc; PENDING = o.pending || PENDING; }
   } catch { /* sin almacenamiento local */ }
+  DOC.ev = DOC.ev || {}; PENDING.ev = PENDING.ev || {};
 }
 function saveLocal() { try { localStorage.setItem(lsKey(), JSON.stringify({ doc: DOC, pending: PENDING })); } catch { /* lleno o bloqueado */ } }
-const hasPending = () => Object.keys(PENDING.items).length > 0 || !!PENDING.perfil;
+const hasPending = () => Object.keys(PENDING.items).length > 0 || Object.keys(PENDING.ev).length > 0 || !!PENDING.perfil;
 function applyPending() {
-  DOC.items = DOC.items || {}; DOC.perfil = DOC.perfil || {};
+  DOC.items = DOC.items || {}; DOC.perfil = DOC.perfil || {}; DOC.ev = DOC.ev || {};
   for (const [c, e] of Object.entries(PENDING.items)) { const cur = DOC.items[c]; if (!cur || e.t >= cur.t) DOC.items[c] = e; }
+  for (const [id, e] of Object.entries(PENDING.ev)) { const cur = DOC.ev[id]; if (!cur || e.t >= cur.t) DOC.ev[id] = e; }
   if (PENDING.perfil && PENDING.perfil.t >= (DOC.perfil.t || 0)) DOC.perfil = { ...PENDING.perfil, plan: DOC.perfil.plan || PENDING.perfil.plan };
   else if (PENDING.perfil && !DOC.perfil.plan && PENDING.perfil.plan) DOC.perfil = { ...DOC.perfil, plan: PENDING.perfil.plan };
 }
@@ -149,10 +151,11 @@ async function flush() {
   if (!navigator.onLine) { setSync("off"); return; }
   flushing = true; setSync("sync");
   let ok = false;
-  const sent = { items: { ...PENDING.items }, perfil: PENDING.perfil };
+  const sent = { items: { ...PENDING.items }, ev: { ...PENDING.ev }, perfil: PENDING.perfil };
   try {
     const d = await api("POST", sent);
     for (const [c, e] of Object.entries(sent.items)) if (PENDING.items[c] === e) delete PENDING.items[c];
+    for (const [id, e] of Object.entries(sent.ev)) if (PENDING.ev[id] === e) delete PENDING.ev[id];
     if (PENDING.perfil === sent.perfil) PENDING.perfil = null;
     DOC = d; applyPending(); saveLocal();
     setSync(hasPending() ? "pend" : "ok");
@@ -169,6 +172,7 @@ async function flush() {
 // Después de recibir datos del servidor: si el plan guardado no es el que está cargado, se carga.
 async function afterDoc() {
   if (!USER) return;
+  migratePx();
   const id = DOC.perfil && DOC.perfil.plan;
   if (id && (!PLAN || PLAN.id !== id)) {
     try { await loadPlan(id); } catch { return; }
@@ -188,6 +192,27 @@ function applyBatch(list, msg, undoable = true) {
   LAST = undoable ? { batch: list.map(([code]) => ({ code, prev: DOC.items[code] || null })) } : null;
   for (const [code, entry] of list) { const e = { ...entry, t: now }; DOC.items[code] = e; PENDING.items[code] = e; }
   saveLocal(); render(true); toast(msg, undoable); flush();
+}
+function setEv(id, entry, msg, undoable = true) {
+  LAST = undoable ? { ev: id, prev: DOC.ev[id] || null } : null;
+  const e = { ...entry, t: Date.now() };
+  DOC.ev[id] = e; PENDING.ev[id] = e;
+  saveLocal(); render(true); if (msg) toast(msg, undoable); flush();
+}
+// Las fechas de examen que antes se guardaban dentro de cada materia pasan a la agenda (una sola vez:
+// el id es fijo, así que si el estudiante la borra no vuelve a aparecer).
+function migratePx() {
+  const t0 = today0(), now = Date.now();
+  let n = 0;
+  for (const [c, it] of Object.entries(DOC.items || {})) {
+    if (!it || it.del || it.s === "A" || !it.px || !/^\d{4}-\d{2}-\d{2}$/.test(it.px.f || "") || parseD(it.px.f) < t0) continue;
+    const id = ("px-" + c + "-" + it.px.f).toLowerCase();
+    if (DOC.ev[id]) continue;
+    const k = EV_KINDS.includes(it.px.k) ? it.px.k : "Otro";
+    const e = { c, k, f: it.px.f, t: now };
+    DOC.ev[id] = e; PENDING.ev[id] = e; n++;
+  }
+  if (n) saveLocal();
 }
 function setPerfil(p, msg) {
   const e = { nombre: p.nombre || "", legajo: p.legajo || "", plan: DOC.perfil.plan, t: Date.now() };
@@ -253,14 +278,65 @@ const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }
 const parseD = (f) => { const [y, m, d] = f.split("-").map(Number); return new Date(y, m - 1, d); };
 const fdate = (f) => parseD(f).toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "short" });
 const enDias = (d) => (d === 0 ? "Hoy" : d === 1 ? "Mañana" : `En ${d} días`);
-function upcoming() {
-  const t0 = today0();
-  return allItems()
-    .map((i) => ({ i, t: stOf(i.c) }))
-    .filter((x) => x.t.px && x.t.px.f && x.t.s !== "A")
-    .map((x) => ({ i: x.i, px: x.t.px, d: Math.round((parseD(x.t.px.f) - t0) / 864e5) }))
-    .filter((x) => x.d >= 0)
-    .sort((a, b) => a.d - b.d);
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const dias = (f) => Math.round((parseD(f) - today0()) / 864e5);
+const fcorta = (f) => parseD(f).toLocaleDateString("es-AR", { day: "numeric", month: "short" });
+const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const EV_KINDS = ["Parcial", "Recuperatorio", "Final", "Entrega", "TP", "Coloquio", "Otro"];
+const isEntrega = (k) => k === "Entrega" || k === "TP";
+const evMat = (e) => (e.c && BY[e.c] ? (stOf(e.c).on && BY[e.c].kind === "sl" ? stOf(e.c).on : BY[e.c].n) : e.on || "Sin materia");
+const evTitle = (e) => e.k + (e.n ? " · " + e.n : "");
+// Todas las fechas agendadas (sin las borradas), con los días que faltan.
+const evAll = () => Object.entries(DOC.ev || {}).filter(([, e]) => e && !e.del && e.f).map(([id, e]) => ({ id, e, d: dias(e.f) }));
+const byWhen = (a, b) => (a.e.f + (a.e.h || "99")).localeCompare(b.e.f + (b.e.h || "99"));
+const evUpcoming = () => evAll().filter((x) => x.d >= 0 && !x.e.ok).sort(byWhen);
+const evOfMat = (c) => evUpcoming().filter((x) => x.e.c === c);
+// Tareas del plan de estudio para hoy: las de hoy (hechas o no) y las atrasadas sin hacer.
+function todayTasks() {
+  const hoy = iso(today0()), out = [];
+  for (const x of evUpcoming()) for (const t of x.e.ts || []) if (t.d && (t.d === hoy || (t.d < hoy && !t.ok))) out.push({ ...t, ev: x.id, late: t.d < hoy, e: x.e });
+  return out.sort((a, b) => (a.ok === b.ok ? a.d.localeCompare(b.d) : a.ok ? 1 : -1));
+}
+const tsDone = (e) => (e.ts || []).filter((t) => t.ok).length;
+
+// Plan automático: reparte los temas entre los días que quedan hasta el examen (o la entrega).
+function genPlan(temas, desde, f, k, repaso) {
+  const S = parseD(desde), X = parseD(f), out = [];
+  if (isEntrega(k)) {
+    const last = addD(X, -1);
+    const D = last >= S ? Math.round((last - S) / 864e5) + 1 : 0;
+    temas.forEach((t, j) => out.push({ x: "Avanzar: " + t, d: iso(D ? addD(S, Math.floor((j * D) / temas.length)) : S) }));
+    out.push({ x: "Revisar todo y entregar", d: iso(X) });
+    return out;
+  }
+  let last = addD(X, -1);
+  if (repaso && last >= S) { out.push({ x: "Repaso general y ejercicios de exámenes anteriores", d: iso(last) }); last = addD(last, -1); }
+  const D = last >= S ? Math.round((last - S) / 864e5) + 1 : 0, N = temas.length;
+  if (!D) temas.forEach((t) => out.push({ x: "Estudiar " + t, d: iso(S < X ? S : addD(X, -1)) }));
+  else if (N * 2 <= D) temas.forEach((t, j) => out.push({ x: "Teoría: " + t, d: iso(addD(S, Math.floor((2 * j * D) / (2 * N)))) }, { x: "Práctica: " + t, d: iso(addD(S, Math.floor(((2 * j + 1) * D) / (2 * N)))) }));
+  else temas.forEach((t, j) => out.push({ x: "Estudiar " + t, d: iso(addD(S, Math.floor((j * D) / N))) }));
+  return out.sort((a, b) => a.d.localeCompare(b.d));
+}
+
+// Archivo .ics para sumar la fecha al calendario del celular (con aviso el día anterior).
+function icsFile(e) {
+  const q = (t) => String(t).replace(/\\/g, "\\\\").replace(/[;,]/g, (m) => "\\" + m).replace(/\n/g, "\\n");
+  const d = e.f.replace(/-/g, ""), stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+  const when = e.h ? `DTSTART:${d}T${e.h.replace(":", "")}00\r\nDURATION:PT2H` : `DTSTART;VALUE=DATE:${d}\r\nDTEND;VALUE=DATE:${iso(addD(parseD(e.f), 1)).replace(/-/g, "")}`;
+  const desc = [e.nt, (e.ts || []).length ? "Plan: " + e.ts.map((t) => (t.ok ? "✓ " : "· ") + t.x).join(" / ") : ""].filter(Boolean).join("\n");
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Mi Plan//Agenda//ES", "CALSCALE:GREGORIAN", "BEGIN:VEVENT",
+    `UID:${uid("mp")}@mi-plan`, `DTSTAMP:${stamp}`, when, `SUMMARY:${q(evTitle(e) + " – " + evMat(e))}`, desc ? `DESCRIPTION:${q(desc)}` : "",
+    "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${q(evTitle(e) + " – " + evMat(e))}`, "TRIGGER:-P1D", "END:VALARM",
+    "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
+}
+function downloadIcs(e) {
+  const url = URL.createObjectURL(new Blob([icsFile(e)], { type: "text/calendar" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = (evTitle(e) + " " + evMat(e)).normalize("NFD").replace(/[^\w ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 60) + ".ics";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast("Abrí el archivo para agregarlo a tu calendario");
 }
 
 /* ---------- horas y simulador ---------- */
@@ -301,33 +377,33 @@ function rotor(p) {
   return `<svg class="rotor" viewBox="-14 -14 228 228" role="img" aria-label="Avance de carrera ${Math.round(p * 100)}%">
   <defs><radialGradient id="steel" cx="38%" cy="32%" r="80%"><stop offset="0" stop-color="#eef0f3"/><stop offset=".5" stop-color="#9aa0a8"/><stop offset="1" stop-color="#454a52"/></radialGradient>
   <radialGradient id="hubg" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#3a3e46"/><stop offset="1" stop-color="#121418"/></radialGradient>
-  <linearGradient id="redg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4a50"/><stop offset="1" stop-color="#9a0e14"/></linearGradient></defs>
+  <linearGradient id="redg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4cb8e8"/><stop offset="1" stop-color="#0c5272"/></linearGradient></defs>
   <circle cx="100" cy="100" r="92" fill="none" stroke="#24272c" stroke-width="9"/>
-  ${p > 0 ? `<circle cx="100" cy="100" r="92" fill="none" stroke="#e5242b" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 100 100)"/>` : ""}
+  ${p > 0 ? `<circle cx="100" cy="100" r="92" fill="none" stroke="#1b84b0" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 100 100)"/>` : ""}
   <g class="spin"><path d="${gearPath(100, 100, 14, 82, 70)}" fill="url(#steel)" stroke="#2b2f35" stroke-width="1.5" stroke-linejoin="round"/>
   <circle cx="100" cy="100" r="62" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="3"/>
   <g fill="#15171b">${holes}</g></g>
   <circle cx="100" cy="100" r="29" fill="url(#hubg)" stroke="#5c6068" stroke-width="2"/>
   <path d="M84 114V100l8 5v-5l8 5v-5l8 5V88h5v26Z" fill="#f4f5f7"/><rect x="88" y="107" width="4" height="4" fill="#15171b"/><rect x="96" y="107" width="4" height="4" fill="#15171b"/><rect x="104" y="107" width="4" height="4" fill="#15171b"/>
-  <g transform="rotate(${(p * 360).toFixed(1)} 100 100)"><g class="spin2"><path d="${gearPath(100, 8, 9, 17, 12)}" fill="url(#redg)" stroke="#ff6a6f" stroke-width="1" stroke-linejoin="round"/><circle cx="100" cy="8" r="5" fill="#15171b"/></g></g></svg>`;
+  <g transform="rotate(${(p * 360).toFixed(1)} 100 100)"><g class="spin2"><path d="${gearPath(100, 8, 9, 17, 12)}" fill="url(#redg)" stroke="#6cc5ee" stroke-width="1" stroke-linejoin="round"/><circle cx="100" cy="8" r="5" fill="#15171b"/></g></g></svg>`;
 }
 const wm = () => `<svg class="wm" viewBox="0 0 100 100" aria-hidden="true"><path d="${gearPath(50, 50, 12, 48, 40)}"/><circle cx="50" cy="50" r="16" fill="#121418"/></svg>`;
 function scene() {
   let teeth = "";
   for (let i = 0; i < 5; i++) teeth += `l30 -18v18`;
   const win = [];
-  for (let i = 0; i < 9; i++) win.push(`<rect x="${30 + i * 17}" y="88" width="9" height="11" rx="1.5" fill="${i % 3 === 1 ? "#ff4a50" : "#f4f5f7"}" opacity="${i % 3 === 1 ? 0.8 : 0.18}"/>`);
+  for (let i = 0; i < 9; i++) win.push(`<rect x="${30 + i * 17}" y="88" width="9" height="11" rx="1.5" fill="${i % 3 === 1 ? "#4cb8e8" : "#f4f5f7"}" opacity="${i % 3 === 1 ? 0.8 : 0.18}"/>`);
   const boxes = [];
-  for (let i = -6; i < 6; i++) boxes.push(`<g transform="translate(${i * 60 + 22} 112)"><rect width="18" height="14" rx="2" fill="${i % 2 ? "#e5242b" : "#8d929a"}"/><path d="M9 0v14" stroke="rgba(0,0,0,.3)" stroke-width="2"/></g>`);
+  for (let i = -6; i < 6; i++) boxes.push(`<g transform="translate(${i * 60 + 22} 112)"><rect width="18" height="14" rx="2" fill="${i % 2 ? "#1b84b0" : "#8d929a"}"/><path d="M9 0v14" stroke="rgba(0,0,0,.3)" stroke-width="2"/></g>`);
   const rollers = [];
   for (let x = 8; x < 360; x += 22) rollers.push(`<circle cx="${x}" cy="131" r="3"/>`);
   return `<svg class="scene" viewBox="0 0 360 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
   <g fill="#2a2d33" opacity=".7"><circle cx="218" cy="24" r="9"/><circle cx="230" cy="14" r="7"/><circle cx="244" cy="8" r="5"/></g>
   <path d="M20 112V80${teeth}V80h30v32Z" fill="#1d2026" stroke="#33373f" stroke-width="1.5" stroke-linejoin="round"/>${win.join("")}
-  <rect x="210" y="34" width="16" height="78" fill="#1d2026" stroke="#33373f" stroke-width="1.5"/><rect x="210" y="42" width="16" height="6" fill="#e5242b"/>
+  <rect x="210" y="34" width="16" height="78" fill="#1d2026" stroke="#33373f" stroke-width="1.5"/><rect x="210" y="42" width="16" height="6" fill="#1b84b0"/>
   <rect x="234" y="78" width="30" height="34" rx="6" fill="#23262c" stroke="#33373f" stroke-width="1.5"/><path d="M234 90h30M234 100h30" stroke="#33373f"/>
   <g class="rot"><path d="${gearPath(318, 82, 12, 30, 24)}" fill="#8d929a"/><circle cx="318" cy="82" r="9" fill="#121418"/></g>
-  <g class="rotr"><path d="${gearPath(284, 50, 8, 16, 12)}" fill="#e5242b"/><circle cx="284" cy="50" r="5" fill="#121418"/></g>
+  <g class="rotr"><path d="${gearPath(284, 50, 8, 16, 12)}" fill="#1b84b0"/><circle cx="284" cy="50" r="5" fill="#121418"/></g>
   <g class="belt">${boxes.join("")}</g>
   <rect x="0" y="126" width="360" height="10" rx="5" fill="#15171b" stroke="#3a3e46" stroke-width="1.5"/><g fill="#5c6068">${rollers.join("")}</g>
   </svg>`;
@@ -344,7 +420,8 @@ const row = (i) => {
   const t = stOf(i.c), b = t.s === "A" ? (t.nota != null ? fmt(t.nota) : "A") : SL[t.s];
   const meta = [t.on && !i.extra ? "Cursaste: " + t.on : null, i.k || i.c, i.t || null, i.h ? i.h + " hs" : null, i.cr ? i.cr + " cr" : null, i.pts ? fmt(i.pts) + " pts" : null].filter(Boolean).join(" · ");
   const lock = t.s === "P" && inSem(i) && !canCursar(i);
-  const ex = t.s !== "A" && t.px && t.px.f && parseD(t.px.f) >= today0() ? ` · <span class="exd">${esc(t.px.k || "Examen")} ${esc(fdate(t.px.f))}</span>` : "";
+  const nx = t.s !== "A" ? evOfMat(i.c)[0] : null;
+  const ex = nx ? ` · <span class="exd">${esc(nx.e.k)} ${esc(fdate(nx.e.f))}</span>` : "";
   return `<button class="row" data-act="edit" data-c="${esc(i.c)}"><span class="dot ${t.s}"></span><span class="nm">${esc(i.n)}<small>${esc(meta)}${t.s === "A" && t.o ? " · " + esc(t.o) : ""}${ex}</small></span>${lock ? `<span class="lk" title="Te faltan correlativas">${I("lock", 16, 2)}</span>` : ""}<span class="badge ${t.s}">${b}</span></button>`;
 };
 const bar = (p) => `<div class="bar"><i style="width:${Math.max(0, Math.min(1, p)) * 100}%"></i></div>`;
@@ -359,21 +436,19 @@ function vInicio() {
   const alerts = [];
   if (it && R.ingTecnicoAntesSem && stOf(it.c).s !== "A" && semAct >= R.ingTecnicoAntesSem - 1) alerts.push(`Acreditá <b>Inglés Técnico</b> antes de empezar el ${R.ingTecnicoAntesSem}º semestre.`);
   if (ic && R.ingColoquialAntesSem && stOf(ic.c).s !== "A" && semAct >= R.ingColoquialAntesSem - 1) alerts.push(`Acreditá <b>Inglés Coloquial</b> antes de empezar el ${R.ingColoquialAntesSem}º semestre.`);
-  const up = upcoming().slice(0, 3);
   const disp = hasCor() ? SEMI.filter((i) => stOf(i.c).s === "P" && canCursar(i)) : [];
   const showInstall = !standalone() && (installEvt || IOS) && !localStorage.getItem("miplan:noinstall");
   return `${showInstall ? `<div class="card banner"><img src="/icons/logo-96.png" alt=""><p><b>Instalá la app</b>Tenela en tu pantalla de inicio como cualquier app.</p><button class="btn" data-act="install" style="min-height:40px;padding:0 14px">Instalar</button><button class="x" data-act="noinstall" aria-label="Cerrar">×</button></div>` : ""}
   <button class="chip" data-act="go" data-v="perfil">${I("cap", 26, 1.6)}<span><small>${first ? "Hola, " + esc(first) : "Mi carrera"}</small><strong>${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</strong></span></button>
   ${Object.values(DOC.items).filter((e) => !e.del).length < 3 ? `<a class="card imp" href="#importar">${I("up", 26, 1.8)}<span><b>¿Ya venís cursando?</b>Cargá el PDF de tu historia académica de SIU Guaraní y tu avance se completa solo.</span>${I("chev", 18, 2)}</a>` : ""}
-  <section class="card hero"><div><h1>Avance de carrera</h1><div class="big">${Math.round(k.pct * 100)}<small>%</small></div><p>${k.done ? `${fmt(k.done)} de ${k.total} ${unid()}` : "Cargá tus notas para ver tu avance"}</p><button class="btn" data-act="go" data-v="plan">Ver plan ${I("arr", 18, 2)}</button></div>${rotor(k.pct)}</section>
+  <section class="card hero"><div><h1>Avance de carrera</h1><div class="big"><span data-count="${Math.round(k.pct * 100)}">${Math.round(k.pct * 100)}</span><small>%</small></div><p>${k.done ? `${fmt(k.done)} de ${k.total} ${unid()}` : "Cargá tus notas para ver tu avance"}</p><div class="hbtns"><button class="btn" data-act="go" data-v="plan">Ver plan ${I("arr", 18, 2)}</button>${k.aprob ? `<a class="shb" href="#compartir" aria-label="Compartir mi avance" title="Compartir mi avance">${I("share", 20, 2)}</a>` : ""}</div></div>${rotor(k.pct)}</section>
   <div class="tiles">
-    <button class="card tile on" data-act="go" data-v="plan" data-f="A">${I("check", 30, 1.6)}<b>${k.aprob}</b><span>Aprobadas</span></button>
-    <button class="card tile" data-act="go" data-v="plan" data-f="C">${I("gear", 30, 1.6)}<b>${k.enCurso}</b><span>En curso</span></button>
-    <button class="card tile" data-act="go" data-v="plan" data-f="P">${I("clock", 30, 1.6)}<b>${k.pend}</b><span>Pendientes</span></button>
+    <button class="card tile on" data-act="go" data-v="plan" data-f="A">${I("check", 30, 1.6)}<b data-count="${k.aprob}">${k.aprob}</b><span>Aprobadas</span></button>
+    <button class="card tile" data-act="go" data-v="plan" data-f="C">${I("gear", 30, 1.6)}<b data-count="${k.enCurso}">${k.enCurso}</b><span>En curso</span></button>
+    <button class="card tile" data-act="go" data-v="plan" data-f="P">${I("clock", 30, 1.6)}<b data-count="${k.pend}">${k.pend}</b><span>Pendientes</span></button>
   </div>
-  ${k.aprob ? `<a class="card shr" href="#compartir">${I("share", 24, 1.9)}<span><b>Presumí tu avance</b>Armá una imagen para historias, WhatsApp o la compu</span>${I("chev", 18, 2)}</a>` : ""}
+  ${agWidget()}
   ${alerts.map((a) => `<button class="card alert" data-act="go" data-v="ingles">${I("warn", 22, 2)}<span>${a} <small>${esc(PLAN.ordCorta)}</small></span></button>`).join("")}
-  ${up.length ? `<div class="sec"><h2>Próximos exámenes</h2><button data-act="pick">Agendar</button></div><section class="card exams">${up.map((x) => `<button class="exr" data-act="edit" data-c="${esc(x.i.c)}"><span class="cd${x.d <= 3 ? " hot" : ""}"><b>${x.d}</b><small>${x.d === 1 ? "día" : "días"}</small></span><span class="nm">${esc(x.i.n)}<small>${esc(x.px.k || "Examen")} · ${esc(fdate(x.px.f))} · ${enDias(x.d)}</small></span></button>`).join("")}</section>` : ""}
   ${disp.length ? `<div class="sec"><h2>Podés cursar</h2><small style="color:var(--mute)">según correlativas</small></div><section class="card mod">${disp.slice(0, 5).map(row).join("")}${disp.length > 5 ? `<p class="note">Y ${disp.length - 5} más en el plan.</p>` : ""}</section>` : ""}
   <section class="card prog">
     <button class="pr" data-act="go" data-v="plan" data-f="all"><div><span>${SLOT() ? "Espacios obligatorios" : "Materias obligatorias"}</span><b>${k.oblA} de ${OB.length}</b></div>${bar(k.oblA / OB.length)}</button>
@@ -389,6 +464,121 @@ function vInicio() {
     <a class="card pill" href="#optativas"><small>Optativas</small><b>${k.optA}</b></a>
   </div>
   <button class="btn wide" data-act="pick">Registrar nota ${I("arr", 22, 2)}</button>`;
+}
+
+/* ---------- agenda: parciales, finales y entregas ---------- */
+const cdBox = (d, sm) => `<span class="cd${d <= 3 ? " hot" : ""}${sm ? " sm" : ""}">${d === 0 ? "<b>Hoy</b>" : `<b>${d}</b><small>${d === 1 ? "día" : "días"}</small>`}</span>`;
+const ktag = (k) => `<span class="kt k${EV_KINDS.indexOf(k)}">${esc(k)}</span>`;
+const pbar = (e) => (e.ts && e.ts.length ? `<span class="pb"><span><i style="width:${(tsDone(e) / e.ts.length) * 100}%"></i></span><em>${isEntrega(e.k) ? "Plan de trabajo" : "Plan de estudio"} ${tsDone(e)}/${e.ts.length}</em></span>` : "");
+const cuando = (e) => fdate(e.f) + (e.h ? " · " + e.h + " hs" : "");
+// Inicio: lo próximo en poco espacio. Tocándolo se abre la agenda completa.
+function agWidget() {
+  const L = evUpcoming(), td = todayTasks().filter((t) => !t.ok);
+  if (!L.length) return `<button class="card agw0" data-act="evnew">${I("cal", 22, 1.8)}<span><b>Agendá parciales, finales y entregas</b>Y armá un plan para llegar bien</span><span class="add">+</span></button>`;
+  const [a, ...rest] = L;
+  return `<div class="sec"><h2>Próximos</h2><button data-act="evnew">+ Agregar</button></div>
+  <a class="card agw" href="#agenda">
+    <div class="agn">${cdBox(a.d)}<span class="nm">${esc(evMat(a.e))}<small>${ktag(a.e.k)} ${a.e.n ? esc(a.e.n) + " · " : ""}${esc(cuando(a.e))}</small>${pbar(a.e)}</span></div>
+    ${rest.slice(0, 2).map((x) => `<div class="agm"><span class="dd${x.d <= 3 ? " hot" : ""}">${x.d === 0 ? "Hoy" : x.d === 1 ? "Mañana" : x.d + " días"}</span><span class="mn">${esc(evMat(x.e))}</span><small>${esc(x.e.k)} · ${esc(fcorta(x.e.f))}</small></div>`).join("")}
+    ${td.length ? `<div class="agtd">${I("check", 16, 2)}<span><b>Para hoy:</b> ${esc(td[0].x)}${td.length > 1 ? ` <em>y ${td.length - 1} más</em>` : ""}</span></div>` : ""}
+    <div class="agft">${L.length > 3 ? `${L.length - 3} más · ` : ""}Ver todo ${I("chev", 14, 2)}</div>
+  </a>`;
+}
+const tkRow = (t, evId, sub) => `<button class="tk${t.ok ? " ok" : ""}" data-act="tktog" data-e="${esc(evId)}" data-i="${esc(t.i)}" aria-pressed="${!!t.ok}"><span class="bx">${I("check", 14, 2.6).replace(/<circle[^>]*>/, "")}</span><span class="nm">${esc(t.x)}<small>${sub}</small></span></button>`;
+const evRow = (x) => `<button class="evr${x.e.ok || x.d < 0 ? " past" : ""}" data-act="evopen" data-e="${esc(x.id)}">${x.d >= 0 && !x.e.ok ? cdBox(x.d) : `<span class="cd">${x.e.ok ? I("check", 20, 2) : `<b>${esc(fcorta(x.e.f).split(" ")[0])}</b><small>${esc(fcorta(x.e.f).split(" ").slice(1).join(" "))}</small>`}</span>`}<span class="nm">${esc(evMat(x.e))}<small>${ktag(x.e.k)} ${x.e.n ? esc(x.e.n) + " · " : ""}${esc(cuando(x.e))}</small>${pbar(x.e)}</span>${I("chev", 16, 2)}</button>`;
+function vAgenda() {
+  const up = evUpcoming(), td = todayTasks();
+  const past = evAll().filter((x) => x.d < 0 || x.e.ok).sort((a, b) => byWhen(b, a)).slice(0, 40);
+  const groups = [["Esta semana", (d) => d <= 6], ["Próximas semanas", (d) => d > 6 && d <= 30], ["Más adelante", (d) => d > 30]]
+    .map(([t, fn]) => [t, up.filter((x) => fn(x.d))]).filter(([, l]) => l.length);
+  return `<a class="back" href="#inicio">${I("left", 18)} Inicio</a>
+  <div class="ttlrow"><h1 class="ttl">Próximos</h1><button class="btn sm" data-act="evnew">+ Agregar</button></div>
+  <p class="lead">Parciales, finales y entregas. Tocá uno para ver el detalle, armar tu plan de estudio o sumarlo al calendario del celular.</p>
+  ${td.length ? `<div class="sec"><h2>Para hoy</h2><small class="mute">${td.filter((t) => t.ok).length} de ${td.length} hechas</small></div><section class="card tks">${td.map((t) => tkRow(t, t.ev, `${esc(evMat(t.e))} · ${esc(t.e.k)} ${esc(fcorta(t.e.f))}${t.late ? ' · <span class="late">atrasada</span>' : ""}`)).join("")}</section>` : ""}
+  ${groups.map(([t, l]) => `<div class="sec"><h2>${t}</h2></div><section class="card evs">${l.map(evRow).join("")}</section>`).join("")}
+  ${!up.length ? `<section class="card agempty">${I("cal", 34, 1.5)}<b>No tenés nada agendado</b><span>Cargá tus parciales, finales, recuperatorios y entregas de TP. Te mostramos cuántos días faltan y te ayudamos a repartir el estudio.</span><button class="btn" data-act="evnew">Agendar la primera fecha</button></section>` : ""}
+  ${past.length ? `<details class="pastd"><summary>Pasados y hechos (${past.length})</summary><section class="card evs">${past.map(evRow).join("")}</section></details>` : ""}`;
+}
+
+/* hoja de una fecha agendada */
+function openEv(id, c) {
+  const e = id ? DOC.ev[id] : null;
+  const def = c || "";
+  EV = e ? { id, isNew: false, c: e.c || (e.on ? "__otra" : ""), on: e.on || "", k: e.k, n: e.n || "", f: e.f, h: e.h || "", nt: e.nt || "", ok: !!e.ok, ts: (e.ts || []).map((t) => ({ ...t })), gen: null }
+    : { id: uid("e"), isNew: true, c: def, on: "", k: "Parcial", n: "", f: "", h: "", nt: "", ok: false, ts: [], gen: null };
+  drawEv(true);
+}
+function matOptions(sel) {
+  const list = allItems().filter((i) => stOf(i.c).s !== "A" || i.c === sel);
+  const nm = (i) => (stOf(i.c).on && i.kind === "sl" ? stOf(i.c).on : i.n);
+  const grp = (t, l) => (l.length ? `<optgroup label="${t}">${l.map((i) => `<option value="${esc(i.c)}" ${i.c === sel ? "selected" : ""}>${esc(nm(i))}</option>`).join("")}</optgroup>` : "");
+  const cur = list.filter((i) => ["C", "R"].includes(stOf(i.c).s)), rest = list.filter((i) => !["C", "R"].includes(stOf(i.c).s));
+  return `<option value="" ${!sel ? "selected" : ""} disabled>Elegí la materia</option>${grp("Cursando y regulares", cur)}${grp("Otras del plan", rest)}<option value="__otra" ${sel === "__otra" ? "selected" : ""}>Otra (escribir el nombre)</option>`;
+}
+function drawEv(first) {
+  const st = sh.scrollTop, ent = isEntrega(EV.k), past = EV.f && dias(EV.f) < 0;
+  const ts = EV.ts.map((t, n) => ({ t, n })).sort((a, b) => (a.t.d || "9").localeCompare(b.t.d || "9") || a.n - b.n);
+  const hoy = iso(today0());
+  const gen = EV.gen ? `<div class="genp"><b>${ent ? "Plan de trabajo automático" : "Plan de estudio automático"}</b>
+    <label class="lbl" for="gtem">${ent ? "Partes del trabajo" : "Temas o unidades que entran"} <small class="src">uno por renglón</small></label>
+    <textarea class="inp ta" id="gtem" rows="4" placeholder="${ent ? "Investigación\nCálculos\nInforme" : "Unidad 1\nUnidad 2\nUnidad 3"}">${esc(EV.gen.tem)}</textarea>
+    <label class="lbl" for="gini">Empiezo el</label><input class="inp" id="gini" type="date" value="${esc(EV.gen.ini)}">
+    ${ent ? "" : `<label class="tgl"><input type="checkbox" id="grep" ${EV.gen.rep ? "checked" : ""}><span>Dejar el día anterior para repaso general</span></label>`}
+    <p class="hint">Repartimos los temas entre los días que quedan${ent ? " hasta la entrega" : " hasta el examen"}. Después podés editar, tachar o borrar cada tarea.${EV.ts.some((t) => !t.ok) ? " Reemplaza las tareas sin hacer." : ""}</p>
+    <div class="sbtn"><button class="btn ghost" data-act="evgenx">Cancelar</button><button class="btn" data-act="evgen">Armar plan</button></div></div>`
+    : `<button class="btn ghost full gbtn" data-act="evgenopen">${I("gear", 18, 2)} ${EV.ts.length ? "Rearmar" : "Armar"} ${ent ? "plan de trabajo" : "plan de estudio"} automático</button>`;
+  openSheet(`<h3>${EV.isNew ? "Agendar fecha" : esc(evTitle(EV))}</h3><div class="code">${EV.isNew ? "Parcial, final, recuperatorio o entrega" : esc(EV.c === "__otra" ? EV.on : EV.c && BY[EV.c] ? evMat(EV) : "") + (EV.f ? " · " + esc(cuando(EV)) + " · " + (past ? "ya pasó" : enDias(dias(EV.f))) : "")}</div>
+  <label class="lbl" for="evc">Materia</label><select class="inp" id="evc">${matOptions(EV.c)}</select>
+  ${EV.c === "__otra" ? `<input class="inp" id="evon" maxlength="80" placeholder="Nombre de la materia o actividad" value="${esc(EV.on)}" style="margin-top:8px">` : ""}
+  <span class="lbl">Tipo</span><div class="kchips">${EV_KINDS.map((k) => `<button data-act="evk" data-k="${k}" class="${EV.k === k ? "on" : ""}">${k}</button>`).join("")}</div>
+  <div class="two"><div><label class="lbl" for="evf">Fecha</label><input class="inp" id="evf" type="date" value="${esc(EV.f)}"></div><div><label class="lbl" for="evh">Hora <small class="src">opcional</small></label><input class="inp" id="evh" type="time" value="${esc(EV.h)}"></div></div>
+  <label class="lbl" for="evn">Detalle <small class="src">opcional</small></label><input class="inp" id="evn" maxlength="60" placeholder="${ent ? "Ej.: TP 2 – Balance de masa" : "Ej.: 1er parcial – Unidades 1 a 3"}" value="${esc(EV.n)}">
+  <label class="lbl" for="evnt">Notas <small class="src">opcional</small></label><textarea class="inp ta" id="evnt" maxlength="400" rows="2" placeholder="Aula, qué entra, qué llevar…">${esc(EV.nt)}</textarea>
+  <div class="plh"><span>${ent ? "Plan de trabajo" : "Plan de estudio"}</span>${EV.ts.length ? `<small>${EV.ts.filter((t) => t.ok).length} de ${EV.ts.length} hechas</small>` : ""}</div>
+  ${ts.length ? `<div class="tklist">${ts.map(({ t, n }) => `<div class="tkr${t.ok ? " ok" : ""}"><button class="bx" data-act="evtk" data-n="${n}" aria-label="${t.ok ? "Desmarcar" : "Marcar como hecha"}" aria-pressed="${!!t.ok}">${I("check", 14, 2.6).replace(/<circle[^>]*>/, "")}</button><span class="nm">${esc(t.x)}${t.d ? `<small class="${t.d < hoy && !t.ok ? "late" : ""}">${t.d === hoy ? "Hoy" : esc(fdate(t.d))}</small>` : ""}</span><button class="x" data-act="evtkdel" data-n="${n}" aria-label="Borrar tarea">×</button></div>`).join("")}</div>` : `<p class="hint">Sumá tareas para organizarte (leer apuntes, resolver la guía, hacer el TP…) o armá un plan automático.</p>`}
+  <div class="tkadd"><input class="inp" id="tkx" maxlength="120" placeholder="Nueva tarea"><input class="inp" id="tkd" type="date" aria-label="Día de la tarea" value="${esc(EV.tkd || "")}"><button class="add" data-act="evtkadd" aria-label="Agregar tarea">+</button></div>
+  ${gen}
+  ${!EV.isNew ? `<label class="tgl"><input type="checkbox" id="evok" ${EV.ok ? "checked" : ""}><span>${ent ? "Ya lo entregué" : "Ya lo rendí"}</span></label>` : ""}
+  <div class="err" id="everr"></div>
+  <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="evsave">Guardar</button></div>
+  ${!EV.isNew ? `<button class="presume" data-act="evics">${I("cal", 18, 2)} Agregar al calendario del celular</button>
+  ${past && EV.c && BY[EV.c] && stOf(EV.c).s !== "A" ? `<button class="presume" data-act="edit" data-c="${esc(EV.c)}">${I("check", 18, 2)} ¿Cómo te fue? Cargá el resultado</button>` : ""}
+  <button class="danger" data-act="evdel">Eliminar esta fecha</button>` : ""}`);
+  if (!first) sh.scrollTop = st;
+}
+function readEv() {
+  const v = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+  const c = v("evc"); if (c != null) EV.c = c;
+  const on = v("evon"); if (on != null) EV.on = on;
+  for (const [id, k] of [["evf", "f"], ["evh", "h"], ["evn", "n"], ["evnt", "nt"]]) { const x = v(id); if (x != null) EV[k] = x; }
+  const ok = $("#evok"); if (ok) EV.ok = ok.checked;
+  const tkd = v("tkd"); if (tkd != null) EV.tkd = tkd;
+  if (EV.gen) { const t = v("gtem"), i = v("gini"), r = $("#grep"); if (t != null) EV.gen.tem = t; if (i != null) EV.gen.ini = i; if (r) EV.gen.rep = r.checked; }
+}
+function saveEv() {
+  readEv();
+  const err = $("#everr");
+  if (!EV.c) { err.textContent = "Elegí la materia."; return; }
+  if (EV.c === "__otra" && !EV.on.trim()) { err.textContent = "Escribí el nombre de la materia o actividad."; return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(EV.f)) { err.textContent = "Elegí la fecha."; return; }
+  const pend = ($("#tkx") || {}).value;
+  if (pend && pend.trim()) EV.ts.push({ i: uid("t").slice(-10), x: pend.trim().slice(0, 120), d: EV.tkd || "", ok: false });
+  const e = { k: EV.k, f: EV.f };
+  if (EV.c === "__otra") e.on = EV.on.trim().slice(0, 80); else e.c = EV.c;
+  if (EV.n.trim()) e.n = EV.n.trim().slice(0, 60);
+  if (EV.h) e.h = EV.h;
+  if (EV.nt.trim()) e.nt = EV.nt.trim().slice(0, 400);
+  if (EV.ok) e.ok = true;
+  if (EV.ts.length) e.ts = EV.ts.slice(0, 60);
+  const id = EV.id, isNew = EV.isNew;
+  closeSheet();
+  setEv(id, e, `${isNew ? "Agendado" : "Guardado"}: ${e.k} de ${evMat(e)} · ${fdate(e.f)}`, true);
+}
+function toggleTask(evId, ti) {
+  const e = DOC.ev[evId]; if (!e || e.del) return;
+  const ts = (e.ts || []).map((t) => (t.i === ti ? { ...t, ok: !t.ok } : t));
+  const t = ts.find((x) => x.i === ti);
+  setEv(evId, { ...e, ts }, t && t.ok ? "¡Bien! Tarea hecha" : "", !!(t && t.ok));
 }
 
 function vPlan() {
@@ -481,8 +671,8 @@ function vStats() {
   <div class="yr" style="color:var(--mute);font-size:12px;padding-top:0"><span></span><span></span><em style="color:inherit">Avance</em><em style="color:inherit">Prom.</em></div>
   ${years.map((r) => `<div class="yr" data-tip="${r.a} de ${r.t} materias aprobadas"><span>${r.y}º año</span>${bar(r.p)}<b>${Math.round(r.p * 100)}%</b><em>${fmt(r.avg)}</em></div>`).join("")}</section>
   <section class="card chart"><h3>Cómo aprobaste</h3><p>Promoción frente a examen final</p>
-  <div class="split">${pr ? `<div style="flex:${pr};background:#e5242b" data-tip="${pr} por promoción">${pr}</div>` : ""}${ex ? `<div style="flex:${ex};background:#5b6069" data-tip="${ex} por examen">${ex}</div>` : ""}${ot ? `<div style="flex:${ot};background:#34373e" data-tip="${ot} sin forma cargada">${ot}</div>` : ""}</div>
-  <div class="legend"><span><i style="background:#e5242b"></i>Promoción</span><span><i style="background:#5b6069"></i>Examen</span><span><i style="background:#34373e"></i>Otra / sin dato</span></div></section>`;
+  <div class="split">${pr ? `<div style="flex:${pr};background:#1b84b0" data-tip="${pr} por promoción">${pr}</div>` : ""}${ex ? `<div style="flex:${ex};background:#5b6069" data-tip="${ex} por examen">${ex}</div>` : ""}${ot ? `<div style="flex:${ot};background:#34373e" data-tip="${ot} sin forma cargada">${ot}</div>` : ""}</div>
+  <div class="legend"><span><i style="background:#1b84b0"></i>Promoción</span><span><i style="background:#5b6069"></i>Examen</span><span><i style="background:#34373e"></i>Otra / sin dato</span></div></section>`;
 }
 
 /* ---------- importar historia académica (PDF de SIU Guaraní) ---------- */
@@ -559,7 +749,7 @@ function pdfBar() {
   <rect width="320" height="40" rx="8" fill="#2b2d31"/><path d="M12 14h12M12 20h12M12 26h12" stroke="#c9ccd1" stroke-width="2" stroke-linecap="round"/>
   <text x="34" y="24.5" fill="#e9ebee" font-size="11" font-family="Poppins,sans-serif" font-weight="600">historia_academica</text>
   <rect x="150" y="12" width="44" height="16" rx="4" fill="#1d1f23"/><text x="172" y="24" fill="#c9ccd1" font-size="9.5" text-anchor="middle" font-family="Poppins,sans-serif">1 / 3</text>
-  <circle cx="262" cy="20" r="14" fill="none" stroke="#e5242b" stroke-width="2"><animate attributeName="r" values="12;16;12" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;.35;1" dur="1.6s" repeatCount="indefinite"/></circle>
+  <circle cx="262" cy="20" r="14" fill="none" stroke="#1b84b0" stroke-width="2"><animate attributeName="r" values="12;16;12" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;.35;1" dur="1.6s" repeatCount="indefinite"/></circle>
   <g stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M262 12v10M258 18l4 4 4-4M256 26h12"/></g>
   <g stroke="#c9ccd1" stroke-width="1.6" fill="none" stroke-linejoin="round"><rect x="283" y="14" width="12" height="10" rx="2"/><path d="M286 14v-3h6v3M286 21h6"/></g>
   <circle cx="309" cy="14" r="1.4" fill="#c9ccd1"/><circle cx="309" cy="20" r="1.4" fill="#c9ccd1"/><circle cx="309" cy="26" r="1.4" fill="#c9ccd1"/></svg>`;
@@ -631,7 +821,6 @@ function shareData() {
   const k = stats(), pct = Math.round(k.pct * 100), falta = Math.max(0, Math.ceil(k.total - k.done - 1e-9)), u = unid();
   const card = { nombre: SH.name ? nombre().slice(0, 32) : "", carrera: "Ingeniería Industrial · UNCuyo" };
   const st3 = [["Avance", pct + "%"], ["Aprobadas", String(k.aprob)], ["Promedio", fmt(k.avg)]];
-  const link = "\nSeguí tu carrera con Mi Plan: https://mi-plan-de-estudios.netlify.app";
   if (SH.t === "materia") {
     const list = aprobadasList(), i = BY[SH.code] && stOf(SH.code).s === "A" ? BY[SH.code] : list[0];
     if (!i) return null;
@@ -639,7 +828,7 @@ function shareData() {
     Object.assign(card, { kicker: t.o === "Promoción" ? "¡Promocioné!" : "¡Aprobé!", title: nm,
       sub: [t.o, t.f ? fdmy(t.f) : "", PLAN.plan].filter(Boolean).join(" · "),
       graphic: { type: "nota", center: t.nota == null ? "A" : fmt(t.nota), centerSub: t.nota == null ? "equivalencia" : "nota" }, stats: st3 });
-    return { card, code: i.c, text: `¡Aprobé ${nm}${t.nota != null ? " con " + fmt(t.nota) : ""}! 🎉` + link, file: "aprobada" };
+    return { card, code: i.c, text: `¡Aprobé ${nm}${t.nota != null ? " con " + fmt(t.nota) : ""}! 🎉`, file: "aprobada" };
   }
   if (SH.t === "falta") {
     Object.assign(card, { kicker: falta === 0 ? "¡Lo logré!" : pct >= 50 ? "La recta final" : "Paso a paso",
@@ -647,18 +836,18 @@ function shareData() {
       sub: falta === 0 ? "Ingeniería Industrial · UNCuyo" : `para recibirme de Ingeniería Industrial`,
       graphic: { type: "ring", p: k.pct, center: String(falta), centerSub: falta === 1 ? (u === "espacios" ? "espacio" : "materia") : u },
       stats: [["Avance", pct + "%"], ["Aprobadas", String(k.aprob)], ["Promedio", fmt(k.avg)]] });
-    return { card, text: (falta === 0 ? "¡Me recibí de Ingeniería Industrial! 🎓" : `¡Me faltan solo ${falta} ${falta === 1 ? (u === "espacios" ? "espacio" : "materia") : u} para recibirme! 🎓`) + link, file: "me-falta" };
+    return { card, text: (falta === 0 ? "¡Me recibí de Ingeniería Industrial! 🎓" : `¡Me faltan solo ${falta} ${falta === 1 ? (u === "espacios" ? "espacio" : "materia") : u} para recibirme! 🎓`), file: "me-falta" };
   }
   if (SH.t === "logros") {
     const L = logros();
     Object.assign(card, { kicker: "Mis logros", title: L.length ? (L.length === 1 ? "¡Mi primer logro!" : `${L.length} logros desbloqueados`) : "¡Recién empiezo!",
       sub: "Ingeniería Industrial · UNCuyo", graphic: L.length ? { type: "badges", list: L } : { type: "ring", p: k.pct, center: pct + "%", centerSub: "de la carrera" }, stats: st3 });
-    return { card, text: "Mis logros en Ingeniería Industrial 🏆" + link, file: "logros" };
+    return { card, text: "Mis logros en Ingeniería Industrial 🏆", file: "logros" };
   }
   Object.assign(card, { kicker: "Mi avance en la carrera", title: k.aprob === 1 ? "¡Ya aprobé mi primera materia!" : `¡Ya aprobé ${k.aprob} ${u === "espacios" ? "espacios" : "materias"}!`,
     sub: `Ingeniería Industrial · UNCuyo · ${PLAN.plan}`, graphic: { type: "ring", p: k.pct, center: pct + "%", centerSub: "de la carrera" },
     stats: [["Promedio", fmt(k.avg)], ["Promociones", String(k.prom)], ["Me faltan", String(falta)]] });
-  return { card, text: `¡Llevo el ${pct}% de Ingeniería Industrial! 💪` + link, file: "progreso" };
+  return { card, text: `¡Llevo el ${pct}% de Ingeniería Industrial! 💪`, file: "progreso" };
 }
 async function updateShare() {
   const tok = ++SHTOK, d = shareData(), img = $("#shimg");
@@ -671,7 +860,7 @@ async function updateShare() {
   SHB = blob; SHURL = URL.createObjectURL(blob);
   const el = $("#shimg"); if (el) { el.src = SHURL; el.closest(".shprev").classList.remove("busy"); }
 }
-const shName = () => { const d = shareData(); return `mi-plan-${d ? d.file : "progreso"}-${FORMATOS[SH.f].nombre.toLowerCase()}.png`; };
+const shName = () => { const d = shareData(); return `${d ? d.file : "progreso"}-${FORMATOS[SH.f].nombre.toLowerCase()}.png`; };
 function downloadShare() {
   if (!SHURL) return;
   const a = document.createElement("a"); a.href = SHURL; a.download = shName(); document.body.appendChild(a); a.click(); a.remove();
@@ -679,13 +868,11 @@ function downloadShare() {
 }
 async function doShare() {
   if (!SHB) return;
-  const d = shareData(), file = new File([SHB], shName(), { type: "image/png" });
+  const file = new File([SHB], shName(), { type: "image/png" });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], text: d.text }); } catch (e) { if (e && e.name !== "AbortError") toast("No se pudo compartir"); }
-  } else {
-    downloadShare();
-    try { await navigator.clipboard.writeText(d.text); toast("Imagen descargada y texto copiado: pegalo en WhatsApp junto con la imagen"); } catch { /* sin portapapeles */ }
-  }
+    // Solo la imagen: sin texto ni enlaces.
+    try { await navigator.share({ files: [file] }); } catch (e) { if (e && e.name !== "AbortError") toast("No se pudo compartir"); }
+  } else downloadShare();
 }
 function vShare() {
   const tps = [["progreso", "Mi avance"], ["materia", "Aprobé una materia"], ["logros", "Mis logros"], ["falta", "Lo que me falta"]];
@@ -718,14 +905,14 @@ function vPerfil() {
   <section class="card set">
     <button class="ln" data-act="syncnow"><span>Sincronizar ahora<small>Tu progreso se guarda en tu cuenta y se ve igual en todos tus dispositivos.</small></span>${I("chev", 18)}</button>
     <button class="ln" data-act="copy"><span>Copiar mis datos (JSON)</span>${I("chev", 18)}</button>
-    <button class="ln red" data-act="wipe" id="wipe"><span>Borrar todas mis notas</span></button>
+    <button class="ln red" data-act="wipe" id="wipe"><span>Borrar todas mis notas y fechas</span></button>
   </section>
   <button class="btn ghost full" data-act="logout">Cerrar sesión</button>
   <p class="note brandnote"><img src="/icons/logo-96.png" alt="" width="22" height="22">Mi Plan de Estudios · ${esc(PLAN.carrera)} ${esc(PLAN.plan)}</p>`;
 }
 
 const VIEWS = { inicio: [vInicio, "home", "Inicio"], plan: [vPlan, "plan", "Plan"], ingles: [vIngles, "lang", "Inglés"], optativas: [vOpt, "opt", "Optativas"], perfil: [vPerfil, "user", "Perfil"] };
-const SUB = { estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"], compartir: [vShare, "inicio"] };
+const SUB = { estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"], compartir: [vShare, "inicio"], agenda: [vAgenda, "inicio"] };
 
 function render(keepFocus) {
   if (!USER || !PLAN) return;
@@ -733,18 +920,38 @@ function render(keepFocus) {
   const fid = keepFocus && document.activeElement && document.activeElement.id;
   const pos = fid && document.activeElement.selectionStart;
   const fn = VIEWS[view] ? VIEWS[view][0] : SUB[view][0];
-  $("#view").innerHTML = fn();
+  const vw = $("#view");
+  vw.innerHTML = fn();
+  // Al entrar a una pantalla: las tarjetas aparecen escalonadas y los números cuentan hasta su valor.
+  if (!keepFocus && view !== SHOWN) { vw.classList.remove("enter"); void vw.offsetWidth; vw.classList.add("enter"); countUp(vw); }
+  else if (!keepFocus) vw.classList.remove("enter");
+  SHOWN = view;
   if (view === "compartir") updateShare();
   const navOn = VIEWS[view] ? view : SUB[view][1];
   $("#nav").innerHTML = Object.entries(VIEWS).map(([k, v]) => `<a href="#${k}" class="${k === navOn ? "on" : ""}" ${k === navOn ? 'aria-current="page"' : ""}>${I(v[1], 24, 1.7)}${v[2]}</a>`).join("");
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { /* no aplica */ } } }
+}
+let SHOWN = null;
+const RM = matchMedia("(prefers-reduced-motion: reduce)");
+function countUp(root) {
+  if (RM.matches) return;
+  root.querySelectorAll("[data-count]").forEach((el) => {
+    const to = +el.dataset.count; if (!(to > 0)) return;
+    const t0 = performance.now(), dur = 900 + Math.min(600, to * 8);
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+      el.textContent = Math.round(to * e);
+      if (p < 1 && el.isConnected) requestAnimationFrame(step);
+    };
+    el.textContent = "0"; requestAnimationFrame(step);
+  });
 }
 function route() {
   if (!USER || !PLAN) return;
   const h = location.hash.slice(1);
   view = VIEWS[h] || SUB[h] ? h : "inicio";
   if (view !== "importar" && IMP && IMP.st !== "busy") IMP = null;
-  closeSheet(); render(); window.scrollTo(0, 0);
+  closeSheet(); SHOWN = null; render(); window.scrollTo(0, 0);
 }
 
 /* ---------- acceso ---------- */
@@ -837,6 +1044,7 @@ async function enter(fullName) {
   try { await loadPlan(DOC.perfil.plan); }
   catch { showLoading("No se pudo cargar el plan. Revisá tu conexión y recargá."); return; }
   if (location.hash === "") history.replaceState(null, "", "#inicio");
+  migratePx();
   route(); setSync(hasPending() ? "pend" : "sync"); pull(); flush();
 }
 function showLoading(msg) {
@@ -877,10 +1085,10 @@ async function choosePlan(id) {
 /* ---------- hojas (edición, selector, perfil) ---------- */
 const ov = $("#ov"), sh = $("#sheet");
 function openSheet(html) { $("#toast").classList.remove("show"); sh.innerHTML = '<div class="grab"></div>' + html; ov.classList.add("open"); sh.scrollTop = 0; }
-function closeSheet() { ov.classList.remove("open"); E = null; }
+function closeSheet() { ov.classList.remove("open"); E = null; EV = null; }
 function openEdit(c) {
   const t = stOf(c);
-  E = { c, s: t.s, nota: t.nota ?? "", o: t.o || "", f: t.f || "", on: t.on || "", pxf: (t.px && t.px.f) || "", pxk: (t.px && t.px.k) || "Final" };
+  E = { c, s: t.s, nota: t.nota ?? "", o: t.o || "", f: t.f || "", on: t.on || "" };
   drawEdit();
 }
 function drawEdit() {
@@ -900,7 +1108,7 @@ function drawEdit() {
   <div class="two" style="margin-top:4px"><div><label class="lbl" for="en">Nota exacta</label><input class="inp" id="en" type="number" min="1" max="10" step="0.01" inputmode="decimal" value="${esc(E.nota)}"></div>
   <div><label class="lbl" for="ef">Fecha</label><input class="inp" id="ef" type="date" value="${esc(E.f)}"></div></div>` : ""}
   ${E.s === "A" ? `<label class="lbl" for="eo">Forma de aprobación</label><select class="inp" id="eo">${["Examen", "Promoción", "Equivalencia", ""].map((o) => `<option value="${o}" ${E.o === o ? "selected" : ""}>${o || "Sin especificar"}</option>`).join("")}</select>` : ""}
-  ${E.s !== "A" ? `<span class="lbl">Próximo examen</span><div class="two"><input class="inp" id="epx" type="date" value="${esc(E.pxf)}" aria-label="Fecha del próximo examen"><select class="inp" id="epk" aria-label="Tipo de examen">${["Parcial", "Final", "Recuperatorio", "Entrega", "Coloquio"].map((k) => `<option ${E.pxk === k ? "selected" : ""}>${k}</option>`).join("")}</select></div>` : ""}
+  ${E.s !== "A" && !(i.extra && !isMine(i.c)) ? `<span class="lbl">Parciales, finales y entregas</span>${evOfMat(i.c).map((x) => `<button class="evm" data-act="evopen" data-e="${esc(x.id)}">${cdBox(x.d, true)}<span>${esc(evTitle(x.e))}<small>${esc(cuando(x.e))}${x.e.ts && x.e.ts.length ? ` · plan ${tsDone(x.e)}/${x.e.ts.length}` : ""}</small></span>${I("chev", 16, 2)}</button>`).join("")}<button class="presume" data-act="evnew" data-c="${esc(i.c)}">${I("cal", 18, 2)} Agendar fecha</button>` : ""}
   ${corHtml}${unHtml}
   <div class="err" id="eerr"></div>
   <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="esave">Guardar</button></div>
@@ -908,10 +1116,8 @@ function drawEdit() {
   ${i.kind === "op" || i.extra ? `<button class="danger" data-act="rmopt">Quitar de mis optativas</button>` : ""}`);
 }
 function readForm() {
-  const n = $("#en"), f = $("#ef"), o = $("#eo"), px = $("#epx"), pk = $("#epk"), on = $("#eon");
+  const n = $("#en"), f = $("#ef"), o = $("#eo"), on = $("#eon");
   if (on) E.on = on.value;
-  if (px) E.pxf = px.value;
-  if (pk) E.pxk = pk.value;
   if (n) E.nota = n.value;
   if (f) E.f = f.value;
   if (o) E.o = o.value;
@@ -924,16 +1130,15 @@ function saveEdit() {
   if (n != null && (Number.isNaN(n) || n < 1 || n > 10)) { err.textContent = "La nota debe estar entre 1 y 10."; return; }
   const c = E.c, i = BY[c];
   const v = { s: E.s, nota: E.s === "A" || E.s === "R" ? n : null, o: E.s === "A" ? E.o : "", f: E.s === "A" || E.s === "R" ? E.f : "" };
-  if (E.s !== "A" && E.pxf) v.px = { f: E.pxf, k: E.pxk };
   if (i.kind === "sl" && E.on.trim()) v.on = E.on.trim().slice(0, 80);
   closeSheet();
   const entry = v.s === "P" && i.kind !== "op" && !v.px && !v.on ? { del: true } : v;
-  setItem(c, entry, `${i.n}: ${SL[v.s].toLowerCase()}${v.s === "A" ? (v.nota == null ? " por equivalencia (A)" : " con " + fmt(v.nota)) : ""}${v.px ? " · examen " + fdate(v.px.f) : ""}`);
+  setItem(c, entry, `${i.n}: ${SL[v.s].toLowerCase()}${v.s === "A" ? (v.nota == null ? " por equivalencia (A)" : " con " + fmt(v.nota)) : ""}}`);
 }
 function openPick() {
   const list = allItems().filter((i) => stOf(i.c).s !== "A");
   const draw = (q) => list.filter((i) => !q || i.n.toLowerCase().includes(q)).map(row).join("") || `<div class="empty">Nada pendiente con ese nombre.</div>`;
-  openSheet(`<h3>Elegí la materia</h3><div class="code">Para cargar tu nota, cambiar su estado o agendar un examen</div><input class="search" id="pq" type="search" placeholder="Buscar materia" autocomplete="off" style="margin-top:8px"><div id="pl">${draw("")}</div>`);
+  openSheet(`<h3>Elegí la materia</h3><div class="code">Para cargar tu nota o cambiar su estado</div><input class="search" id="pq" type="search" placeholder="Buscar materia" autocomplete="off" style="margin-top:8px"><div id="pl">${draw("")}</div>`);
   $("#pq").oninput = (e) => { $("#pl").innerHTML = draw(e.target.value.trim().toLowerCase()); };
 }
 function openPerfil() {
@@ -960,6 +1165,7 @@ function toast(m, undo) {
 }
 $("#undo").onclick = () => {
   if (!LAST) return;
+  if (LAST.ev) { setEv(LAST.ev, LAST.prev ? { ...LAST.prev } : { del: true }, "Cambio deshecho", false); $("#toast").classList.remove("show"); return; }
   if (LAST.batch) { applyBatch(LAST.batch.map((x) => [x.code, x.prev ? { ...x.prev } : { del: true }]), "Importación deshecha", false); $("#toast").classList.remove("show"); return; }
   const { code, prev } = LAST;
   setItem(code, prev ? { ...prev } : { del: true }, "Cambio deshecho", false);
@@ -1005,12 +1211,44 @@ document.addEventListener("click", async (e) => {
     navigator.clipboard.writeText(txt).then(() => toast("Datos copiados"), () => toast("No se pudo copiar"));
   }
   else if (a === "wipe") {
-    if (!b.dataset.sure) { b.dataset.sure = "1"; b.querySelector("span").textContent = "¿Seguro? Tocá otra vez para borrar todo"; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.querySelector("span").textContent = "Borrar todas mis notas"; } }, 4000); return; }
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.querySelector("span").textContent = "¿Seguro? Tocá otra vez para borrar todo"; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.querySelector("span").textContent = "Borrar todas mis notas y fechas"; } }, 4000); return; }
     const now = Date.now();
     for (const c of Object.keys(DOC.items)) { const e2 = { del: true, t: now }; DOC.items[c] = e2; PENDING.items[c] = e2; }
-    saveLocal(); render(); toast("Se borraron tus notas"); flush();
+    for (const id of Object.keys(DOC.ev)) { const e2 = { del: true, t: now }; DOC.ev[id] = e2; PENDING.ev[id] = e2; }
+    saveLocal(); render(); toast("Se borraron tus notas y fechas"); flush();
   }
   else if (a === "impok") confirmImport();
+  else if (a === "evnew") { closeSheet(); openEv(null, b.dataset.c || ""); }
+  else if (a === "evopen") { closeSheet(); openEv(b.dataset.e); }
+  else if (a === "evk") { readEv(); EV.k = b.dataset.k; drawEv(); }
+  else if (a === "evsave") saveEv();
+  else if (a === "evtk") { readEv(); const t = EV.ts[+b.dataset.n]; if (t) t.ok = !t.ok; drawEv(); }
+  else if (a === "evtkdel") { readEv(); EV.ts.splice(+b.dataset.n, 1); drawEv(); }
+  else if (a === "evtkadd") {
+    readEv(); const x = ($("#tkx").value || "").trim();
+    if (!x) { $("#tkx").focus(); return; }
+    if (EV.ts.length >= 60) { $("#everr").textContent = "Llegaste al máximo de 60 tareas."; return; }
+    EV.ts.push({ i: uid("t").slice(-10), x: x.slice(0, 120), d: EV.tkd || "", ok: false }); drawEv();
+    const nx = $("#tkx"); if (nx) nx.focus();
+  }
+  else if (a === "evgenopen") { readEv(); const d0 = iso(today0()); EV.gen = { tem: "", ini: d0, rep: true }; drawEv(); const t = $("#gtem"); if (t) t.focus(); }
+  else if (a === "evgenx") { readEv(); EV.gen = null; drawEv(); }
+  else if (a === "evgen") {
+    readEv(); const err = $("#everr");
+    const temas = EV.gen.tem.split(/\n+/).map((t) => t.trim()).filter(Boolean).slice(0, 30);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(EV.f)) { err.textContent = "Primero elegí la fecha" + (isEntrega(EV.k) ? " de entrega." : " del examen."); return; }
+    if (!temas.length) { err.textContent = "Escribí al menos un tema (uno por renglón)."; return; }
+    if (!EV.gen.ini || EV.gen.ini > EV.f) { err.textContent = "El día en que empezás tiene que ser antes de la fecha."; return; }
+    const nuevas = genPlan(temas, EV.gen.ini, EV.f, EV.k, EV.gen.rep).map((t) => ({ i: uid("t").slice(-10), ...t, ok: false }));
+    EV.ts = EV.ts.filter((t) => t.ok).concat(nuevas).slice(0, 60); EV.gen = null; drawEv();
+    toast(`Plan armado: ${nuevas.length} tareas. Tocá Guardar para conservarlo.`);
+  }
+  else if (a === "evics") { readEv(); downloadIcs({ ...EV, on: EV.c === "__otra" ? EV.on : "", c: EV.c === "__otra" ? "" : EV.c }); }
+  else if (a === "evdel") {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "¿Seguro? Tocá otra vez para eliminar"; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = "Eliminar esta fecha"; } }, 4000); return; }
+    const id = EV.id; closeSheet(); setEv(id, { del: true }, "Fecha eliminada");
+  }
+  else if (a === "tktog") toggleTask(b.dataset.e, b.dataset.i);
   else if (a === "sht") { SH.t = b.dataset.t; render(true); }
   else if (a === "shf") { SH.f = b.dataset.f; render(true); }
   else if (a === "shmat") { SH.t = "materia"; SH.code = b.dataset.c; closeSheet(); location.hash = "#compartir"; }
@@ -1038,6 +1276,7 @@ document.addEventListener("submit", async (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "shmatsel") { SH.code = e.target.value; render(true); return; }
+  if (e.target.id === "evc" && EV) { const was = EV.c === "__otra"; readEv(); if (was !== (EV.c === "__otra")) { drawEv(); const o = $("#evon"); if (o) o.focus(); } return; }
   if (e.target.id === "shname") { SH.name = e.target.checked; render(true); return; } if (e.target.id === "hfile") { const f = e.target.files && e.target.files[0]; e.target.value = ""; readHistoria(f); } });
 document.addEventListener("input", (e) => {
   if (e.target.id === "q") { F.q = e.target.value; render(true); }

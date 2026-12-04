@@ -10,7 +10,7 @@ const STATES = new Set(["P", "C", "R", "A"]);
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
-const empty = () => ({ items: {}, perfil: {}, updated: 0 });
+const empty = () => ({ items: {}, perfil: {}, ev: {}, updated: 0 });
 
 function cleanEntry(e) {
   if (!e || typeof e !== "object") return null;
@@ -29,6 +29,37 @@ function cleanEntry(e) {
   if (on) out.on = on;
   // Próximo examen (agenda): fecha AAAA-MM-DD y tipo.
   if (e.px && typeof e.px === "object" && /^\d{4}-\d{2}-\d{2}$/.test(e.px.f || "")) out.px = { f: e.px.f, k: str(e.px.k, 15) };
+  return out;
+}
+
+// Agenda: parciales, finales y entregas, con su plan de estudio (tareas con fecha).
+const EVID = /^[a-z0-9-]{4,40}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const HOUR = /^([01]\d|2[0-3]):[0-5]\d$/;
+const KINDS = new Set(["Parcial", "Recuperatorio", "Final", "Entrega", "TP", "Coloquio", "Otro"]);
+const MAX_EV = 300;
+function cleanEv(e) {
+  if (!e || typeof e !== "object") return null;
+  const t = Number(e.t);
+  if (!Number.isFinite(t) || t <= 0) return null;
+  if (e.del) return { del: true, t };
+  if (!DATE.test(e.f || "")) return null;
+  const out = { k: KINDS.has(e.k) ? e.k : "Otro", f: e.f, t };
+  if (typeof e.c === "string" && CODE.test(e.c)) out.c = e.c;
+  const on = str(e.on, 80).trim();
+  if (on && !out.c) out.on = on;
+  const n = str(e.n, 60).trim();
+  if (n) out.n = n;
+  if (HOUR.test(e.h || "")) out.h = e.h;
+  const nt = str(e.nt, 400).trim();
+  if (nt) out.nt = nt;
+  if (e.ok === true) out.ok = true;
+  if (Array.isArray(e.ts)) {
+    const ts = e.ts.slice(0, 60)
+      .map((x) => (x && typeof x === "object" ? { i: str(x.i, 12), x: str(x.x, 120).trim(), d: DATE.test(x.d || "") ? x.d : "", ok: x.ok === true } : null))
+      .filter((x) => x && x.i && x.x);
+    if (ts.length) out.ts = ts;
+  }
   return out;
 }
 
@@ -72,6 +103,23 @@ export default async (req) => {
       if (!e) continue;
       const cur = doc.items[c];
       if (!cur || e.t >= cur.t) doc.items[c] = e;
+    }
+    doc.ev = doc.ev && typeof doc.ev === "object" ? doc.ev : {};
+    const evs = body && typeof body.ev === "object" && body.ev ? body.ev : {};
+    const ids = Object.keys(evs);
+    if (ids.length > 400) return json({ error: "Demasiados cambios." }, 413);
+    for (const id of ids) {
+      if (!EVID.test(id)) continue;
+      const e = cleanEv(evs[id]);
+      if (!e) continue;
+      const cur = doc.ev[id];
+      if (!cur || e.t >= cur.t) doc.ev[id] = e;
+    }
+    // Si se acumulan demasiados, primero se descartan los borrados más viejos.
+    if (Object.keys(doc.ev).length > MAX_EV) {
+      const old = Object.entries(doc.ev).filter(([, e]) => e.del).sort((a, b) => a[1].t - b[1].t);
+      while (Object.keys(doc.ev).length > MAX_EV && old.length) delete doc.ev[old.shift()[0]];
+      if (Object.keys(doc.ev).length > MAX_EV) return json({ error: "Demasiadas fechas agendadas." }, 413);
     }
     const p = body && body.perfil;
     // El plan de estudios se elige una sola vez: si ya hay uno guardado, no se cambia.

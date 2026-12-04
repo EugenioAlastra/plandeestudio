@@ -17,7 +17,14 @@ Importar historia académica: el estudiante carga el PDF de "Historia académica
 completa su situación (aprobadas con nota y forma, regulares, cursando). El PDF se lee en el navegador con pdf.js
 (`src/historia.js`); no se sube a ningún servidor. Antes de guardar se muestra una vista previa para confirmar.
 
-Secciones: Inicio (avance, próximos exámenes, materias que podés cursar), Plan, Inglés, Optativas, Perfil y Estadísticas
+Próximos: agenda de parciales, finales, recuperatorios y entregas, con cuenta regresiva, plan de estudio
+(tareas con fecha, que la app puede repartir sola hasta el examen) y archivo .ics para sumarlo al calendario del celular.
+En Inicio se ve un resumen compacto; tocándolo se abre la agenda completa.
+
+Compartir: imágenes de avance, materia aprobada, logros y lo que falta (historia 9:16, cuadrada 1:1 y horizontal 16:9),
+sin marcas ni enlaces.
+
+Secciones: Inicio (avance, próximos, materias que podés cursar), Plan, Inglés, Optativas, Perfil y Estadísticas
 (promedio, simulador de promedio, distribución de notas, avance por año, horas y créditos).
 
 ## Cómo funciona
