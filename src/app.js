@@ -33,7 +33,17 @@ const ico = {
 const I = (n, s = 24, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ico[n]}</svg>`;
 
 /* ---------- estado ---------- */
-let PLAN, OB = [], ING = [], OPT = [], BY = {};
+// PLAN: plan elegido por el usuario. OB: obligatorias (incluye Inglés I-III en el Plan 2023).
+// ING: inglés (en el Plan 110 son competencias aparte). OPT: catálogo de optativas (Plan 110).
+// SLOTS: espacios Optativa/Electiva I-III (Plan 2023). SEMI: todo lo que va en algún semestre.
+let PLAN = null, OB = [], ING = [], OPT = [], SLOTS = [], SEMI = [], REQ = [], BY = {};
+const PLANES = [
+  { id: "2004", nombre: "Plan 110", anio: "2004", ord: "Ord. 110/2004-CS",
+    desc: "39 materias obligatorias, Inglés Técnico y Coloquial aparte, y 100 puntos de optativas (25 por optativa)." },
+  { id: "2023", nombre: "Plan 2023", anio: "2023", ord: "Ord. 7/2023-CD · Ord. 96/2023-CS",
+    desc: "47 espacios obligatorios con Inglés I, II y III, 3 optativas/electivas de 45 hs y Práctica de Actividad Física." },
+];
+const SLOT = () => PLAN && PLAN.optMode === "slots";
 let USER = null;
 let DOC = { items: {}, perfil: {} };
 let PENDING = { items: {}, perfil: null };
@@ -57,12 +67,35 @@ const hasPending = () => Object.keys(PENDING.items).length > 0 || !!PENDING.perf
 function applyPending() {
   DOC.items = DOC.items || {}; DOC.perfil = DOC.perfil || {};
   for (const [c, e] of Object.entries(PENDING.items)) { const cur = DOC.items[c]; if (!cur || e.t >= cur.t) DOC.items[c] = e; }
-  if (PENDING.perfil && PENDING.perfil.t >= (DOC.perfil.t || 0)) DOC.perfil = PENDING.perfil;
+  if (PENDING.perfil && PENDING.perfil.t >= (DOC.perfil.t || 0)) DOC.perfil = { ...PENDING.perfil, plan: DOC.perfil.plan || PENDING.perfil.plan };
+  else if (PENDING.perfil && !DOC.perfil.plan && PENDING.perfil.plan) DOC.perfil = { ...DOC.perfil, plan: PENDING.perfil.plan };
 }
 
 const stOf = (c) => { const e = DOC.items[c]; return e && !e.del ? e : { s: "P" }; };
 const isMine = (c) => { const e = DOC.items[c]; return !!(e && !e.del); };
 const mineItems = () => OPT.filter((i) => isMine(i.c));
+// Optativas que cuentan para el usuario: los 3 espacios del Plan 2023 o las elegidas del catálogo (Plan 110).
+const optList = () => (SLOT() ? SLOTS : mineItems());
+const allItems = () => REQ.concat(optList());
+const unid = () => (SLOT() ? "espacios" : "materias");
+const optUnits = () => (SLOT() ? SLOTS.length : Math.round(PLAN.optPtsReq / 25));
+
+async function loadPlan(id) {
+  if (PLAN && PLAN.id === id) return;
+  const r = await fetch(`/planes/${id}.json`);
+  if (!r.ok) throw new Error("plan");
+  const P = await r.json();
+  const all = P.mods.flatMap((m, mi) => m.items.map((i) => ({ ...i, mod: mi, kind: i.op ? "sl" : "ob" })));
+  OB = all.filter((i) => i.kind === "ob");
+  SLOTS = all.filter((i) => i.kind === "sl");
+  SEMI = all;
+  ING = P.ing.length ? P.ing.map((i) => ({ ...i, kind: "in" })) : OB.filter((i) => i.ing);
+  REQ = OB.concat(P.ing.length ? ING : []);
+  OPT = P.opts.map((i) => ({ ...i, kind: "op" }));
+  BY = {};
+  for (const i of SEMI.concat(ING, OPT)) BY[i.c] = i;
+  PLAN = P;
+}
 const nombre = () => (DOC.perfil && DOC.perfil.nombre) || (USER && USER.name) || "";
 
 /* ---------- sincronización ---------- */
@@ -92,7 +125,7 @@ async function pull() {
     if (!USER) return;
     DOC = d; applyPending(); saveLocal();
     setSync(hasPending() ? "pend" : "ok");
-    if (!$("#ov").classList.contains("open")) render(true);
+    await afterDoc();
     if (hasPending()) flush();
   } catch (e) { syncErr(e); }
 }
@@ -108,13 +141,24 @@ async function flush() {
     if (PENDING.perfil === sent.perfil) PENDING.perfil = null;
     DOC = d; applyPending(); saveLocal();
     setSync(hasPending() ? "pend" : "ok");
-    if (!$("#ov").classList.contains("open")) render(true);
+    await afterDoc();
   } catch (e) { syncErr(e); }
   finally {
     flushing = false;
     clearTimeout(retry);
     if (USER && hasPending()) retry = setTimeout(flush, 15000);
   }
+}
+// Después de recibir datos del servidor: si el plan guardado no es el que está cargado, se carga.
+async function afterDoc() {
+  if (!USER) return;
+  const id = DOC.perfil && DOC.perfil.plan;
+  if (id && (!PLAN || PLAN.id !== id)) {
+    try { await loadPlan(id); } catch { return; }
+    if (location.hash === "" || location.hash === "#plan-elegir") history.replaceState(null, "", "#inicio");
+    route(); return;
+  }
+  if (PLAN && !$("#ov").classList.contains("open")) render(true);
 }
 function setItem(code, entry, msg, undoable = true) {
   LAST = undoable ? { code, prev: DOC.items[code] || null } : null;
@@ -123,50 +167,54 @@ function setItem(code, entry, msg, undoable = true) {
   saveLocal(); render(true); toast(msg, undoable); flush();
 }
 function setPerfil(p, msg) {
-  const e = { nombre: p.nombre || "", legajo: p.legajo || "", t: Date.now() };
+  const e = { nombre: p.nombre || "", legajo: p.legajo || "", plan: DOC.perfil.plan, t: Date.now() };
   DOC.perfil = e; PENDING.perfil = e; saveLocal(); render(true); toast(msg); flush();
 }
 
 /* ---------- cálculos ---------- */
 function stats() {
-  const req = PLAN.optPtsReq, per = 25;
-  const list = OB.concat(ING, mineItems());
+  const slot = SLOT(), per = 25, req = slot ? SLOTS.length : PLAN.optPtsReq;
+  const list = allItems();
   const cnt = { A: 0, C: 0, R: 0, P: 0 };
   for (const i of list) cnt[stOf(i.c).s]++;
   const A = (arr) => arr.filter((i) => stOf(i.c).s === "A");
-  const oblA = A(OB).length, ingA = A(ING).length, optA = A(mineItems());
-  const pts = optA.reduce((s, i) => s + (i.pts || per), 0);
-  const optUnits = req / per, total = OB.length + ING.length + optUnits;
-  const done = oblA + ingA + Math.min(pts, req) / per;
+  const oblA = A(OB).length, ingA = A(ING).length, optA = A(optList());
+  // Plan 110: puntos de optativas (25 c/u). Plan 2023: cantidad de espacios optativos aprobados.
+  const pts = slot ? optA.length : optA.reduce((s, i) => s + (i.pts || per), 0);
+  const total = REQ.length + optUnits();
+  const done = A(REQ).length + (slot ? optA.length : Math.min(pts, req) / per);
   const gr = list.filter((i) => stOf(i.c).s === "A" && stOf(i.c).nota != null).map((i) => ({ i, n: +stOf(i.c).nota, o: stOf(i.c).o }));
   const avg = gr.length ? gr.reduce((a, g) => a + g.n, 0) / gr.length : null;
   const enCurso = cnt.C + cnt.R;
   return {
     req, pts, oblA, ingA, optA: optA.length, total, done, pct: total ? done / total : 0, gr, avg, enCurso,
-    aprob: oblA + ingA + optA.length, pend: Math.max(0, Math.ceil(total - done) - enCurso),
+    aprob: A(REQ).length + optA.length, pend: Math.max(0, Math.ceil(total - done) - enCurso),
     best: gr.length ? Math.max(...gr.map((g) => g.n)) : null, prom: gr.filter((g) => g.o === "Promoción").length,
   };
 }
 
-/* ---------- correlativas (Ord. 110/04 + régimen de la Facultad en plan.json "cor") ---------- */
+/* ---------- correlativas (régimen de la Facultad en planes/<id>.json "cor"; si falta, plazos de inglés de la Ord. 110/04) ---------- */
 const hasCor = () => !!PLAN.cor && Object.keys(PLAN.cor).length > 0;
 const ingBy = (w) => ING.find((i) => i.n.toLowerCase().includes(w));
 function reqsOf(i) {
   if (i.kind !== "ob") return [];
   const out = [], cor = (PLAN.cor || {})[i.c] || {};
   const add = (c, need, ord) => {
-    const t = BY[c]; if (!t) return;
+    const t = BY[c]; if (!t || out.some((r) => r.c === c)) return;
     const s = stOf(c).s;
     out.push({ c, n: t.n, need, ord, ok: need === "A" ? s === "A" : s === "A" || s === "R" });
   };
   (cor.cr || []).forEach((c) => add(c, "R"));
   (cor.ca || []).forEach((c) => add(c, "A"));
+  // Sin el régimen de correlativas cargado, al menos se aplican los plazos de inglés de la ordenanza.
+  if (hasCor()) return out;
   const sem = i.mod + 1, R = PLAN.reglas || {}, it = ingBy("técnico"), ic = ingBy("coloquial");
   if (it && R.ingTecnicoAntesSem && sem >= R.ingTecnicoAntesSem) add(it.c, "A", true);
   if (ic && R.ingColoquialAntesSem && sem >= R.ingColoquialAntesSem) add(ic.c, "A", true);
   return out;
 }
-const rendirOf = (i) => (((PLAN.cor || {})[i.c] || {}).ra || []).filter((c) => BY[c]).map((c) => ({ c, n: BY[c].n, need: "A", ok: stOf(c).s === "A" }));
+// Para aprobar: solo las que no se piden ya aprobadas para cursar.
+const rendirOf = (i) => { const k = (PLAN.cor || {})[i.c] || {}; return (k.ra || []).filter((c) => BY[c] && !(k.ca || []).includes(c)).map((c) => ({ c, n: BY[c].n, need: "A", ok: stOf(c).s === "A" })); };
 const canCursar = (i) => reqsOf(i).every((r) => r.ok);
 const unlocks = (c) => OB.filter((i) => { const k = (PLAN.cor || {})[i.c]; return k && ((k.cr || []).includes(c) || (k.ca || []).includes(c)); });
 
@@ -177,7 +225,7 @@ const fdate = (f) => parseD(f).toLocaleDateString("es-AR", { weekday: "short", d
 const enDias = (d) => (d === 0 ? "Hoy" : d === 1 ? "Mañana" : `En ${d} días`);
 function upcoming() {
   const t0 = today0();
-  return OB.concat(ING, mineItems())
+  return allItems()
     .map((i) => ({ i, t: stOf(i.c) }))
     .filter((x) => x.t.px && x.t.px.f && x.t.s !== "A")
     .map((x) => ({ i: x.i, px: x.t.px, d: Math.round((parseD(x.t.px.f) - t0) / 864e5) }))
@@ -187,16 +235,16 @@ function upcoming() {
 
 /* ---------- horas y simulador ---------- */
 function horas() {
-  const oh = PLAN.optHoras || 60, req = Math.round(PLAN.optPtsReq / 25);
-  const tot = OB.concat(ING).reduce((s, i) => s + (i.h || 0), 0) + req * oh;
-  const apr = OB.concat(ING).filter((i) => stOf(i.c).s === "A").reduce((s, i) => s + (i.h || 0), 0)
-    + Math.min(req, mineItems().filter((i) => stOf(i.c).s === "A").length) * oh;
-  return { tot, apr };
+  const sum = (arr, f) => arr.reduce((s, i) => s + (i[f] || 0), 0), ok = (arr) => arr.filter((i) => stOf(i.c).s === "A");
+  if (SLOT()) return { tot: sum(SEMI, "h"), apr: sum(ok(SEMI), "h"), crTot: sum(SEMI, "cr"), crApr: sum(ok(SEMI), "cr") };
+  const oh = PLAN.optHoras || 60, req = optUnits();
+  return { tot: sum(REQ, "h") + req * oh, apr: sum(ok(REQ), "h") + Math.min(req, ok(mineItems()).length) * oh };
 }
+const remaining = (k) => REQ.filter((i) => stOf(i.c).s !== "A").length + Math.max(0, optUnits() - k.optA);
 let SIM = 8;
 function simText() {
   const k = stats(), sum = k.gr.reduce((a, g) => a + g.n, 0), n = k.gr.length;
-  const rem = OB.concat(ING).filter((i) => stOf(i.c).s !== "A").length + Math.max(0, Math.round(PLAN.optPtsReq / 25) - k.optA);
+  const rem = remaining(k);
   if (!rem) return `Ya aprobaste todo: tu promedio final es ${fmt(k.avg)}.`;
   const t = +SIM;
   if (!(t >= 1 && t <= 10)) return "Ingresá un promedio entre 1 y 10.";
@@ -263,7 +311,7 @@ function lots(pts, req) {
 }
 const row = (i) => {
   const t = stOf(i.c), b = t.s === "A" ? (t.nota != null ? fmt(t.nota) : "✓") : SL[t.s];
-  const meta = [i.c, i.t || null, i.h ? i.h + " hs" : null, i.pts ? fmt(i.pts) + " pts" : null].filter(Boolean).join(" · ");
+  const meta = [t.on ? "Cursaste: " + t.on : null, i.k || i.c, i.t || null, i.h ? i.h + " hs" : null, i.cr ? i.cr + " cr" : null, i.pts ? fmt(i.pts) + " pts" : null].filter(Boolean).join(" · ");
   const lock = t.s === "P" && i.kind === "ob" && !canCursar(i);
   const ex = t.s !== "A" && t.px && t.px.f && parseD(t.px.f) >= today0() ? ` · <span class="exd">${esc(t.px.k || "Examen")} ${esc(fdate(t.px.f))}</span>` : "";
   return `<button class="row" data-act="edit" data-c="${esc(i.c)}"><span class="dot ${t.s}"></span><span class="nm">${esc(i.n)}<small>${esc(meta)}${t.s === "A" && t.o ? " · " + esc(t.o) : ""}${ex}</small></span>${lock ? `<span class="lk" title="Te faltan correlativas">${I("lock", 16, 2)}</span>` : ""}<span class="badge ${t.s}">${b}</span></button>`;
@@ -273,31 +321,31 @@ const bar = (p) => `<div class="bar"><i style="width:${Math.max(0, Math.min(1, p
 /* ---------- vistas ---------- */
 function vInicio() {
   const k = stats();
-  const pend = PLAN.mods.map((m, mi) => ({ m, items: OB.filter((i) => i.mod === mi && stOf(i.c).s !== "A") })).find((x) => x.items.length);
+  const pend = PLAN.mods.map((m, mi) => ({ m, items: SEMI.filter((i) => i.mod === mi && stOf(i.c).s !== "A") })).find((x) => x.items.length);
   const first = nombre().split(" ")[0];
   const semAct = pend ? PLAN.mods.indexOf(pend.m) + 1 : 11;
   const it = ingBy("técnico"), ic = ingBy("coloquial"), R = PLAN.reglas || {};
   const alerts = [];
-  if (it && stOf(it.c).s !== "A" && semAct >= R.ingTecnicoAntesSem - 1) alerts.push(`Acreditá <b>Inglés Técnico</b> antes de empezar el ${R.ingTecnicoAntesSem}º semestre.`);
-  if (ic && stOf(ic.c).s !== "A" && semAct >= R.ingColoquialAntesSem - 1) alerts.push(`Acreditá <b>Inglés Coloquial</b> antes de empezar el ${R.ingColoquialAntesSem}º semestre.`);
+  if (it && R.ingTecnicoAntesSem && stOf(it.c).s !== "A" && semAct >= R.ingTecnicoAntesSem - 1) alerts.push(`Acreditá <b>Inglés Técnico</b> antes de empezar el ${R.ingTecnicoAntesSem}º semestre.`);
+  if (ic && R.ingColoquialAntesSem && stOf(ic.c).s !== "A" && semAct >= R.ingColoquialAntesSem - 1) alerts.push(`Acreditá <b>Inglés Coloquial</b> antes de empezar el ${R.ingColoquialAntesSem}º semestre.`);
   const up = upcoming().slice(0, 3);
   const disp = hasCor() ? OB.filter((i) => stOf(i.c).s === "P" && canCursar(i)) : [];
   const showInstall = !standalone() && (installEvt || IOS) && !localStorage.getItem("miplan:noinstall");
   return `${showInstall ? `<div class="card banner"><img src="/icons/logo-96.png" alt=""><p><b>Instalá la app</b>Tenela en tu pantalla de inicio como cualquier app.</p><button class="btn" data-act="install" style="min-height:40px;padding:0 14px">Instalar</button><button class="x" data-act="noinstall" aria-label="Cerrar">×</button></div>` : ""}
-  <button class="chip" data-act="go" data-v="perfil">${I("cap", 26, 1.6)}<span><small>${first ? "Hola, " + esc(first) : "Mi carrera"}</small><strong>${esc(PLAN.carrera)}</strong></span></button>
-  <section class="card hero"><div><h1>Avance de carrera</h1><div class="big">${Math.round(k.pct * 100)}<small>%</small></div><p>${k.done ? `${fmt(k.done)} de ${k.total} materias` : "Cargá tus notas para ver tu avance"}</p><button class="btn" data-act="go" data-v="plan">Ver plan ${I("arr", 18, 2)}</button></div>${rotor(k.pct)}</section>
+  <button class="chip" data-act="go" data-v="perfil">${I("cap", 26, 1.6)}<span><small>${first ? "Hola, " + esc(first) : "Mi carrera"}</small><strong>${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</strong></span></button>
+  <section class="card hero"><div><h1>Avance de carrera</h1><div class="big">${Math.round(k.pct * 100)}<small>%</small></div><p>${k.done ? `${fmt(k.done)} de ${k.total} ${unid()}` : "Cargá tus notas para ver tu avance"}</p><button class="btn" data-act="go" data-v="plan">Ver plan ${I("arr", 18, 2)}</button></div>${rotor(k.pct)}</section>
   <div class="tiles">
     <button class="card tile on" data-act="go" data-v="plan" data-f="A">${I("check", 30, 1.6)}<b>${k.aprob}</b><span>Aprobadas</span></button>
     <button class="card tile" data-act="go" data-v="plan" data-f="C">${I("gear", 30, 1.6)}<b>${k.enCurso}</b><span>En curso</span></button>
     <button class="card tile" data-act="go" data-v="plan" data-f="P">${I("clock", 30, 1.6)}<b>${k.pend}</b><span>Pendientes</span></button>
   </div>
-  ${alerts.map((a) => `<button class="card alert" data-act="go" data-v="ingles">${I("warn", 22, 2)}<span>${a} <small>Ord. 110/04</small></span></button>`).join("")}
+  ${alerts.map((a) => `<button class="card alert" data-act="go" data-v="ingles">${I("warn", 22, 2)}<span>${a} <small>${esc(PLAN.ordCorta)}</small></span></button>`).join("")}
   ${up.length ? `<div class="sec"><h2>Próximos exámenes</h2><button data-act="pick">Agendar</button></div><section class="card exams">${up.map((x) => `<button class="exr" data-act="edit" data-c="${esc(x.i.c)}"><span class="cd${x.d <= 3 ? " hot" : ""}"><b>${x.d}</b><small>${x.d === 1 ? "día" : "días"}</small></span><span class="nm">${esc(x.i.n)}<small>${esc(x.px.k || "Examen")} · ${esc(fdate(x.px.f))} · ${enDias(x.d)}</small></span></button>`).join("")}</section>` : ""}
   ${disp.length ? `<div class="sec"><h2>Podés cursar</h2><small style="color:var(--mute)">según correlativas</small></div><section class="card mod">${disp.slice(0, 5).map(row).join("")}${disp.length > 5 ? `<p class="note">Y ${disp.length - 5} más en el plan.</p>` : ""}</section>` : ""}
   <section class="card prog">
-    <button class="pr" data-act="go" data-v="plan" data-f="all"><div><span>Materias obligatorias</span><b>${k.oblA} de ${OB.length}</b></div>${bar(k.oblA / OB.length)}</button>
+    <button class="pr" data-act="go" data-v="plan" data-f="all"><div><span>${SLOT() ? "Espacios obligatorios" : "Materias obligatorias"}</span><b>${k.oblA} de ${OB.length}</b></div>${bar(k.oblA / OB.length)}</button>
     <button class="pr" data-act="go" data-v="ingles"><div><span>Inglés</span><b>${k.ingA} de ${ING.length}</b></div>${bar(k.ingA / ING.length)}</button>
-    <button class="pr" data-act="go" data-v="optativas"><div><span>Optativas</span><b>${fmt(k.pts)} de ${k.req} pts</b></div>${bar(k.pts / k.req)}</button>
+    <button class="pr" data-act="go" data-v="optativas"><div><span>Optativas${SLOT() ? " / electivas" : ""}</span><b>${fmt(k.pts)} de ${k.req}${SLOT() ? "" : " pts"}</b></div>${bar(k.pts / k.req)}</button>
   </section>
   ${pend ? `<button class="card next" data-act="go" data-v="plan" data-f="all">${wm()}<h3>${esc(pend.m.name)}</h3><span class="sub">${I("pin", 16)} Te falta${pend.items.length > 1 ? "n" : ""} ${pend.items.length} de este semestre</span><ul>${pend.items.slice(0, 5).map((i) => `<li>${esc(i.n)} <span style="color:var(--mute);font-size:12px">· ${SL[stOf(i.c).s]}</span></li>`).join("")}</ul><span class="arrow">${I("chev", 18, 2)}</span></button>` : `<div class="card next">${wm()}<h3>¡Materias obligatorias completas!</h3></div>`}
   <div class="sec"><h2>Rendimiento</h2><a href="#estadisticas">Ver más</a></div>
@@ -313,23 +361,27 @@ function vInicio() {
 function vPlan() {
   const q = F.q.trim().toLowerCase();
   const fl = [["all", "Todas"], ["A", "Aprobadas"], ["C", "Cursando"], ["R", "Regulares"], ["P", "Pendientes"]];
-  const ok = (i) => (F.s === "all" || stOf(i.c).s === F.s) && (!q || (i.n + " " + i.c).toLowerCase().includes(q));
+  const ok = (i) => (F.s === "all" || stOf(i.c).s === F.s) && (!q || (i.n + " " + i.c + " " + (i.k || "") + " " + (stOf(i.c).on || "")).toLowerCase().includes(q));
   const blocks = PLAN.mods.map((m, mi) => {
-    const all = OB.filter((i) => i.mod === mi), items = all.filter(ok);
+    const all = SEMI.filter((i) => i.mod === mi), items = all.filter(ok);
     if (!items.length) return "";
     const a = all.filter((i) => stOf(i.c).s === "A").length, y = (all.find((i) => i.y) || {}).y;
     return `<section class="card mod"><div class="mh"><h3>${esc(m.name)}</h3><small>${y ? y + "º año · " : ""}${a}/${all.length}</small></div>${bar(a / all.length)}${items.map(row).join("")}</section>`;
   }).join("");
-  return `<h1 class="ttl">Plan de estudios</h1><p class="lead">${esc(PLAN.carrera)} · ${esc(PLAN.plan)}. Tocá una materia para cargar su estado y tu nota.</p>
+  return `<h1 class="ttl">Plan de estudios</h1><p class="lead">${esc(PLAN.carrera)} · ${esc(PLAN.plan)} (${esc(PLAN.ordCorta)}). Tocá una materia para cargar su estado y tu nota.</p>
   <input class="search" id="q" type="search" placeholder="Buscar materia o código" value="${esc(F.q)}" autocomplete="off">
   <div class="filters">${fl.map(([k, l]) => `<button class="f${F.s === k ? " on" : ""}" data-act="filter" data-f="${k}">${l}</button>`).join("")}</div>
   ${blocks || `<div class="card empty">No hay materias con ese filtro.</div>`}
-  <p class="note">Inglés y optativas tienen su propia sección.</p>`;
+  <p class="note">${SLOT() ? "Inglés I, II y III y las optativas/electivas también tienen su propia sección." : "Inglés y optativas tienen su propia sección."}</p>`;
 }
 
 function vIngles() {
   const k = stats();
   const R = PLAN.reglas || {};
+  if (SLOT()) return `<h1 class="ttl">Inglés</h1><p class="lead">Llevás ${k.ingA} de ${ING.length} aprobados. Inglés I, II y III son espacios obligatorios del 1º, 2º y 3º semestre.</p>
+  <section class="card rules"><div>${I("key", 20, 2)}<span>Se cursan en el semestre que les corresponde y se acreditan con sus evaluaciones.</span></div><div>${I("key", 20, 2)}<span>Si ya sabés inglés, hay un <b>diagnóstico</b>: si te eximís del cursado, solo rendís las evaluaciones para acreditar el nivel.</span></div><small>${esc(PLAN.ord)}, apartado 5.7</small></section>
+  ${bar(k.ingA / ING.length)}
+  <section class="card mod" style="margin-top:14px">${ING.map(row).join("")}</section>`;
   return `<h1 class="ttl">Inglés</h1><p class="lead">Llevás ${k.ingA} de ${ING.length} aprobados. Son competencias a acreditar, de 120 hs cada una.</p>
   <section class="card rules"><div>${I("key", 20, 2)}<span><b>Inglés Técnico</b>: acreditarlo antes de comenzar el ${R.ingTecnicoAntesSem}º semestre.</span></div><div>${I("key", 20, 2)}<span><b>Inglés Coloquial</b>: acreditarlo antes de comenzar el ${R.ingColoquialAntesSem}º semestre.</span></div><small>Ord. 110/2004-CS y Res. 209/2013-CD</small></section>
   ${bar(k.ingA / ING.length)}
@@ -337,6 +389,7 @@ function vIngles() {
 }
 
 function vOpt() {
+  if (SLOT()) return vOptSlots();
   const k = stats(), q = OQ.q.trim().toLowerCase();
   const tf = [["all", "Todas"], ["Materia", "Materias"], ["Taller", "Talleres"], ["Actividad Extracurricular", "Extracurriculares"]];
   const res = OPT.filter((i) => !isMine(i.c) && (OQ.t === "all" || i.t === OQ.t) && (!q || (i.n + " " + i.c).toLowerCase().includes(q)));
@@ -352,6 +405,16 @@ function vOpt() {
   ${res.length > 40 ? `<p class="note">Mostrando 40 de ${res.length}. Buscá por nombre para encontrar el resto.</p>` : ""}</section>`;
 }
 
+function vOptSlots() {
+  const k = stats(), falta = Math.max(0, k.req - k.pts);
+  const lots3 = `<div class="lots">${SLOTS.map((i, n) => { const ok = stOf(i.c).s === "A"; return `<div class="lot${ok ? " full" : ""}" data-tip="${esc(i.n)}: ${ok ? "aprobada" : "pendiente"}"><i style="height:${ok ? 100 : 0}%"></i><b class="${ok ? "" : "mt"}">${ok ? "✓" : "+4 cr"}</b><small>${["I", "II", "III"][n] || n + 1}</small></div>`; }).join("")}</div>`;
+  return `<h1 class="ttl">Optativas</h1><p class="lead">El plan tiene ${k.req} espacios optativos o electivos de ${PLAN.optHoras} hs (${PLAN.optCred} créditos) cada uno${falta ? `: te falta${falta > 1 ? "n" : ""} ${falta}.` : ". ¡Ya los tenés!"}</p>
+  <div class="mh"><b style="font-size:22px">${k.pts} <small style="font-size:14px;color:var(--mute)">de ${k.req}</small></b><small>${k.pts * PLAN.optCred} de ${k.req * PLAN.optCred} créditos</small></div>
+  ${lots3}
+  <section class="card mod"><div class="mh"><h3>Mis optativas</h3><small>Tocá para cargarlas</small></div>${SLOTS.map(row).join("")}</section>
+  <section class="card rules" style="margin-top:14px"><div>${I("key", 20, 2)}<span><b>Optativas</b>: las ofrece la Facultad.</span></div><div>${I("key", 20, 2)}<span><b>Electivas</b>: las elegís entre propuestas de la UNCuyo u otras universidades, acordes al perfil de la carrera.</span></div><div>${I("key", 20, 2)}<span>Vale una de más horas o créditos, pero el excedente <b>no se acumula</b> para otra.</span></div><small>${esc(PLAN.ord)}, apartado 5.9</small></section>`;
+}
+
 function vStats() {
   const k = stats();
   const buck = [4, 5, 6, 7, 8, 9, 10].map((n) => ({ n, l: k.gr.filter((g) => Math.floor(g.n) === n || (n === 4 && g.n < 4)) }));
@@ -363,15 +426,15 @@ function vStats() {
   });
   const ex = k.gr.filter((g) => g.o === "Examen").length, pr = k.prom, ot = k.gr.length - ex - pr, tt = Math.max(1, k.gr.length);
   const hs = horas();
-  const remN = OB.concat(ING).filter((i) => stOf(i.c).s !== "A").length + Math.max(0, Math.round(PLAN.optPtsReq / 25) - k.optA);
+  const remN = remaining(k);
   const maxAvg = k.gr.length + remN ? (k.gr.reduce((a, g) => a + g.n, 0) + 10 * remN) / (k.gr.length + remN) : null;
   const lead = k.gr.length ? `Tu promedio es ${fmt(k.avg)} y la nota más frecuente es ${mode.n}.` : "Cuando cargues notas vas a ver acá tu rendimiento.";
   return `<a class="back" href="#inicio">${I("left", 18)} Inicio</a><h1 class="ttl">Estadísticas</h1><p class="lead">${lead}</p>
   <div class="kpis"><div class="card kpi"><small>Promedio general</small><b>${fmt(k.avg)}</b><span>${k.gr.length} notas</span></div>
-  <div class="card kpi"><small>Avance</small><b>${Math.round(k.pct * 100)}%</b><span>${fmt(k.done)} de ${k.total} materias</span></div>
-  <div class="card kpi"><small>Te faltan</small><b>${fmt(k.total - k.done)}</b><span>materias para recibirte</span></div>
+  <div class="card kpi"><small>Avance</small><b>${Math.round(k.pct * 100)}%</b><span>${fmt(k.done)} de ${k.total} ${unid()}</span></div>
+  <div class="card kpi"><small>Te faltan</small><b>${fmt(k.total - k.done)}</b><span>${unid()} para recibirte</span></div>
   <div class="card kpi"><small>Promocionadas</small><b>${pr}</b><span>${Math.round((pr / tt) * 100)}% de las aprobadas</span></div>
-  <div class="card kpi"><small>Horas aprobadas</small><b>${hs.apr.toLocaleString("es-AR")}</b><span>de ${hs.tot.toLocaleString("es-AR")} hs del plan</span></div>
+  <div class="card kpi"><small>Horas aprobadas</small><b>${hs.apr.toLocaleString("es-AR")}</b><span>de ${hs.tot.toLocaleString("es-AR")} hs del plan${hs.crTot ? ` · ${hs.crApr} de ${hs.crTot} créditos` : ""}</span></div>
   <div class="card kpi"><small>Promedio máximo posible</small><b>${fmt(maxAvg)}</b><span>si sacás 10 en lo que falta</span></div></div>
   <section class="card chart sim"><h3>Simulador de promedio</h3><p>¿Con qué promedio querés recibirte?</p>
   <div class="simrow"><button class="stp" data-act="sim" data-d="-0.5" aria-label="Bajar">−</button><input class="inp" id="tgt" type="number" min="1" max="10" step="0.1" inputmode="decimal" value="${SIM}"><button class="stp" data-act="sim" data-d="0.5" aria-label="Subir">+</button></div>
@@ -393,6 +456,7 @@ function vPerfil() {
   return `<h1 class="ttl">Perfil</h1>
   <section class="card prof"><div class="av">${esc(ini)}</div><div><h3>${esc(n || "Sin nombre")}</h3><small>${esc(USER.email)}</small><small>${lg ? "Legajo " + esc(lg) + " · " : ""}${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</small></div></section>
   <section class="card set">
+    <div class="ln"><span>Plan de estudios: ${esc(PLAN.plan)}<small>${esc(PLAN.ord)}. Lo elegiste al crear tu cuenta y no se puede cambiar.</small></span>${I("lock", 18)}</div>
     <button class="ln" data-act="editperfil"><span>Editar nombre y legajo</span>${I("chev", 18)}</button>
     <button class="ln" data-act="chpass"><span>Cambiar contraseña</span>${I("chev", 18)}</button>
     ${standalone() ? "" : `<button class="ln" data-act="install"><span>Instalar la app<small>Agregala a la pantalla de inicio del celular</small></span>${I("chev", 18)}</button>`}
@@ -410,7 +474,7 @@ const VIEWS = { inicio: [vInicio, "home", "Inicio"], plan: [vPlan, "plan", "Plan
 const SUB = { estadisticas: [vStats, "inicio"] };
 
 function render(keepFocus) {
-  if (!USER) return;
+  if (!USER || !PLAN) return;
   document.body.classList.add("authed");
   const fid = keepFocus && document.activeElement && document.activeElement.id;
   const pos = fid && document.activeElement.selectionStart;
@@ -421,7 +485,7 @@ function render(keepFocus) {
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { /* no aplica */ } } }
 }
 function route() {
-  if (!USER) return;
+  if (!USER || !PLAN) return;
   const h = location.hash.slice(1);
   view = VIEWS[h] || SUB[h] ? h : "inicio";
   closeSheet(); render(); window.scrollTo(0, 0);
@@ -464,7 +528,7 @@ function renderAuth() {
     <button class="btn full" style="margin-top:18px">${up ? "Crear cuenta" : "Ingresar"} ${I("arr", 18, 2)}</button></form>
     ${up ? "" : `<button class="link" data-act="amode" data-m="forgot">¿Olvidaste tu contraseña?</button>`}`;
   }
-  $("#view").innerHTML = `<div class="auth"><div class="brand"><img src="/icons/icon-192.png" alt="Logo"><h1>Mi Plan de Estudios</h1><p>${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</p></div>${scene()}
+  $("#view").innerHTML = `<div class="auth"><div class="brand"><img src="/icons/icon-192.png" alt="Logo"><h1>Mi Plan de Estudios</h1><p>Ingeniería Industrial · UNCuyo</p></div>${scene()}
   <section class="card authcard">${form}<div class="err" role="alert">${esc(AUTH.err)}</div>${AUTH.msg ? `<div class="ok">${esc(AUTH.msg)}</div>` : ""}</section>
   <p class="note">Tus notas quedan guardadas en tu cuenta y las ves en cualquier dispositivo.</p></div>`;
   $("#nav").innerHTML = "";
@@ -500,10 +564,58 @@ async function enter(fullName) {
   USER = await getUser();
   if (!USER) throw new Error("No se pudo iniciar sesión.");
   AUTH.err = ""; AUTH.msg = ""; AUTH.mode = "login";
+  PLAN = null;
   loadLocal();
-  if (fullName && !(DOC.perfil && DOC.perfil.nombre)) { const e = { nombre: fullName, legajo: "", t: Date.now() }; DOC.perfil = e; PENDING.perfil = e; saveLocal(); }
+  if (fullName && !(DOC.perfil && DOC.perfil.nombre)) { const e = { nombre: fullName, legajo: "", plan: DOC.perfil.plan, t: Date.now() }; DOC.perfil = e; PENDING.perfil = e; saveLocal(); }
+  if (!DOC.perfil.plan) {
+    // Antes de pedir el plan, revisamos si la cuenta ya tiene uno guardado en el servidor.
+    showLoading("Cargando tu cuenta…");
+    await pull();
+    if (!USER) return;
+  }
+  // Cuentas creadas antes de que existiera la elección: si ya tienen notas del Plan 110, ese es su plan.
+  if (!DOC.perfil.plan && Object.entries(DOC.items).some(([c, e]) => /^\d{5}$/.test(c) && !e.del)) {
+    const e = { ...DOC.perfil, plan: "2004", t: Date.now() }; DOC.perfil = e; PENDING.perfil = e; saveLocal();
+  }
+  if (!DOC.perfil.plan) { renderPlanPick(); return; }
+  try { await loadPlan(DOC.perfil.plan); }
+  catch { showLoading("No se pudo cargar el plan. Revisá tu conexión y recargá."); return; }
   if (location.hash === "") history.replaceState(null, "", "#inicio");
   route(); setSync(hasPending() ? "pend" : "sync"); pull(); flush();
+}
+function showLoading(msg) {
+  document.body.classList.remove("authed");
+  $("#nav").innerHTML = "";
+  $("#view").innerHTML = `<div class="loading">${esc(msg)}</div>`;
+}
+
+/* ---------- elección del plan (una sola vez por cuenta) ---------- */
+let PICK = null;
+function renderPlanPick() {
+  document.body.classList.remove("authed");
+  closeSheet();
+  const first = nombre().split(" ")[0];
+  const opts = PLANES.map((p) => `<button class="card planopt${PICK === p.id ? " on" : ""}" data-act="pickplan" data-p="${p.id}" aria-pressed="${PICK === p.id}">
+    <span class="pt"><b>${esc(p.nombre)}</b><span class="yr2">${esc(p.anio)}</span></span>
+    <small class="po">${esc(p.ord)}</small><span class="pd">${esc(p.desc)}</span><i class="rad"></i></button>`).join("");
+  const sel = PLANES.find((p) => p.id === PICK);
+  $("#view").innerHTML = `<div class="auth pick"><div class="brand"><img src="/icons/icon-192.png" alt="Logo"><h1>${first ? "¡Hola, " + esc(first) + "!" : "¡Bienvenido/a!"}</h1><p>¿En qué plan de estudios estás inscripto/a?</p></div>
+  <div class="plans">${opts}</div>
+  <section class="card warnbox">${I("lock", 20, 2)}<span>Elegilo con cuidado: <b>después no se puede cambiar</b>. Si no sabés cuál es, fijate en SIU Guaraní o consultá en la Dirección de Alumnos.</span></section>
+  <div class="err" role="alert" id="pperr"></div>
+  <button class="btn full" data-act="confplan" ${sel ? "" : "disabled"}>${sel ? "Confirmar " + esc(sel.nombre) : "Elegí un plan"} ${I("arr", 18, 2)}</button>
+  <button class="link" data-act="logout">Salir</button></div>`;
+  $("#nav").innerHTML = "";
+}
+async function choosePlan(id) {
+  const btn = document.querySelector('[data-act="confplan"]');
+  if (btn) btn.disabled = true;
+  try { await loadPlan(id); }
+  catch { $("#pperr").textContent = "No se pudo cargar el plan. Revisá tu conexión."; if (btn) btn.disabled = false; return; }
+  const e = { ...DOC.perfil, plan: id, t: Date.now() };
+  DOC.perfil = e; PENDING.perfil = e; saveLocal(); PICK = null;
+  history.replaceState(null, "", "#inicio");
+  route(); toast(`Listo: ${PLAN.plan} cargado. Ya podés registrar tus notas.`); flush();
 }
 
 /* ---------- hojas (edición, selector, perfil) ---------- */
@@ -512,31 +624,34 @@ function openSheet(html) { $("#toast").classList.remove("show"); sh.innerHTML = 
 function closeSheet() { ov.classList.remove("open"); E = null; }
 function openEdit(c) {
   const t = stOf(c);
-  E = { c, s: t.s, nota: t.nota ?? "", o: t.o || "", f: t.f || "", pxf: (t.px && t.px.f) || "", pxk: (t.px && t.px.k) || "Final" };
+  E = { c, s: t.s, nota: t.nota ?? "", o: t.o || "", f: t.f || "", on: t.on || "", pxf: (t.px && t.px.f) || "", pxk: (t.px && t.px.k) || "Final" };
   drawEdit();
 }
 function drawEdit() {
   const i = BY[E.c];
-  const where = i.kind === "op" ? "Optativa · " + esc(i.t) + " · " + fmt(i.pts) + " pts" : i.kind === "in" ? "Inglés · " + i.h + " hs" : esc(PLAN.mods[i.mod].name) + (i.h ? " · " + i.h + " hs" : "");
+  const where = i.kind === "op" ? "Optativa · " + esc(i.t) + " · " + fmt(i.pts) + " pts" : i.kind === "in" ? "Inglés · " + i.h + " hs" : esc(PLAN.mods[i.mod].name) + (i.h ? " · " + i.h + " hs" : "") + (i.cr ? " · " + i.cr + " créditos" : "");
   const rq = reqsOf(i), rd = rendirOf(i), un = hasCor() && i.kind !== "op" ? unlocks(i.c) : [];
   const corHtml = i.kind !== "ob" ? "" : `<span class="lbl">Correlativas para cursar</span>${rq.length ? `<ul class="reqs">${rq.map((r) => `<li class="${r.ok ? "ok" : "no"}">${I(r.ok ? "check" : "lock", 16, 2)}<span>${esc(r.n)} <small>${r.need === "A" ? "aprobada" : "regular"}${r.ord ? " · Ord. 110/04" : ""}</small></span></li>`).join("")}</ul>` : ""}
-    ${!hasCor() ? `<p class="hint">${/introducci/i.test(i.n) ? "No tiene correlativas (Ord. 110/04)." : "El régimen de correlativas de la Facultad todavía no está cargado en la app."}</p>` : !rq.length ? `<p class="hint">No tiene correlativas.</p>` : ""}
-    ${rd.length ? `<span class="lbl">Para rendir el final</span><ul class="reqs">${rd.map((r) => `<li class="${r.ok ? "ok" : "no"}">${I(r.ok ? "check" : "lock", 16, 2)}<span>${esc(r.n)} <small>aprobada</small></span></li>`).join("")}</ul>` : ""}
-    ${un.length ? `<p class="hint">Al regularizarla o aprobarla destrabás <b>${un.length}</b> materia${un.length > 1 ? "s" : ""}: ${un.slice(0, 4).map((u) => esc(u.n)).join(", ")}${un.length > 4 ? "…" : ""}</p>` : ""}`;
-  openSheet(`<h3>${esc(i.n)}</h3><div class="code">${esc(i.c)} · ${where}</div>
+    ${!hasCor() ? `<p class="hint">${PLAN.id === "2004" && /introducci/i.test(i.n) ? "No tiene correlativas (Ord. 110/04)." : "El régimen de correlativas de la Facultad todavía no está cargado en la app."}</p>` : !rq.length ? `<p class="hint">No tiene correlativas.</p>` : ""}
+    ${rd.length ? `<span class="lbl">Para aprobarla también necesitás</span><ul class="reqs">${rd.map((r) => `<li class="${r.ok ? "ok" : "no"}">${I(r.ok ? "check" : "lock", 16, 2)}<span>${esc(r.n)} <small>aprobada</small></span></li>`).join("")}</ul>` : ""}
+`;
+  const unHtml = un.length ? `<p class="hint">Al regularizarla o aprobarla destrabás <b>${un.length}</b> materia${un.length > 1 ? "s" : ""}: ${un.slice(0, 4).map((u) => esc(u.n)).join(", ")}${un.length > 4 ? "…" : ""}</p>` : "";
+  openSheet(`<h3>${esc(i.n)}</h3><div class="code">${esc(i.k || i.c)} · ${where}</div>
+  ${i.kind === "sl" ? `<label class="lbl" for="eon">¿Cuál optativa o electiva cursaste?</label><input class="inp" id="eon" maxlength="80" placeholder="Ej.: nombre del espacio" value="${esc(E.on)}">` : ""}
   <span class="lbl">Estado</span><div class="seg">${["P", "C", "R", "A"].map((s) => `<button data-act="es" data-s="${s}" class="${E.s === s ? "on" : ""}">${SL[s]}</button>`).join("")}</div>
   ${E.s === "A" || E.s === "R" ? `<span class="lbl">${E.s === "A" ? "Nota final" : "Nota de cursado (opcional)"}</span><div class="nchips">${[4, 5, 6, 7, 8, 9, 10].map((n) => `<button data-act="en" data-n="${n}" class="${+E.nota === n ? "on" : ""}">${n}</button>`).join("")}</div>
   <div class="two" style="margin-top:4px"><div><label class="lbl" for="en">Nota exacta</label><input class="inp" id="en" type="number" min="1" max="10" step="0.01" inputmode="decimal" value="${esc(E.nota)}"></div>
   <div><label class="lbl" for="ef">Fecha</label><input class="inp" id="ef" type="date" value="${esc(E.f)}"></div></div>` : ""}
   ${E.s === "A" ? `<label class="lbl" for="eo">Forma de aprobación</label><select class="inp" id="eo">${["Examen", "Promoción", "Equivalencia", ""].map((o) => `<option value="${o}" ${E.o === o ? "selected" : ""}>${o || "Sin especificar"}</option>`).join("")}</select>` : ""}
   ${E.s !== "A" ? `<span class="lbl">Próximo examen</span><div class="two"><input class="inp" id="epx" type="date" value="${esc(E.pxf)}" aria-label="Fecha del próximo examen"><select class="inp" id="epk" aria-label="Tipo de examen">${["Parcial", "Final", "Recuperatorio", "Entrega", "Coloquio"].map((k) => `<option ${E.pxk === k ? "selected" : ""}>${k}</option>`).join("")}</select></div>` : ""}
-  ${corHtml}
+  ${corHtml}${unHtml}
   <div class="err" id="eerr"></div>
   <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="esave">Guardar</button></div>
   ${i.kind === "op" ? `<button class="danger" data-act="rmopt">Quitar de mis optativas</button>` : ""}`);
 }
 function readForm() {
-  const n = $("#en"), f = $("#ef"), o = $("#eo"), px = $("#epx"), pk = $("#epk");
+  const n = $("#en"), f = $("#ef"), o = $("#eo"), px = $("#epx"), pk = $("#epk"), on = $("#eon");
+  if (on) E.on = on.value;
   if (px) E.pxf = px.value;
   if (pk) E.pxk = pk.value;
   if (n) E.nota = n.value;
@@ -551,12 +666,13 @@ function saveEdit() {
   const c = E.c, i = BY[c];
   const v = { s: E.s, nota: E.s === "A" || E.s === "R" ? n : null, o: E.s === "A" ? E.o : "", f: E.s === "A" || E.s === "R" ? E.f : "" };
   if (E.s !== "A" && E.pxf) v.px = { f: E.pxf, k: E.pxk };
+  if (i.kind === "sl" && E.on.trim()) v.on = E.on.trim().slice(0, 80);
   closeSheet();
-  const entry = v.s === "P" && i.kind !== "op" && !v.px ? { del: true } : v;
+  const entry = v.s === "P" && i.kind !== "op" && !v.px && !v.on ? { del: true } : v;
   setItem(c, entry, `${i.n}: ${SL[v.s].toLowerCase()}${v.s === "A" ? " con " + fmt(v.nota) : ""}${v.px ? " · examen " + fdate(v.px.f) : ""}`);
 }
 function openPick() {
-  const list = OB.concat(ING, mineItems()).filter((i) => stOf(i.c).s !== "A");
+  const list = allItems().filter((i) => stOf(i.c).s !== "A");
   const draw = (q) => list.filter((i) => !q || i.n.toLowerCase().includes(q)).map(row).join("") || `<div class="empty">Nada pendiente con ese nombre.</div>`;
   openSheet(`<h3>Elegí la materia</h3><div class="code">Para cargar tu nota, cambiar su estado o agendar un examen</div><input class="search" id="pq" type="search" placeholder="Buscar materia" autocomplete="off" style="margin-top:8px"><div id="pl">${draw("")}</div>`);
   $("#pq").oninput = (e) => { $("#pl").innerHTML = draw(e.target.value.trim().toLowerCase()); };
@@ -627,9 +743,11 @@ document.addEventListener("click", async (e) => {
     for (const c of Object.keys(DOC.items)) { const e2 = { del: true, t: now }; DOC.items[c] = e2; PENDING.items[c] = e2; }
     saveLocal(); render(); toast("Se borraron tus notas"); flush();
   }
+  else if (a === "pickplan") { PICK = b.dataset.p; renderPlanPick(); }
+  else if (a === "confplan") { if (PICK) choosePlan(PICK); }
   else if (a === "logout") {
     try { await logout(); } catch { /* igual salimos */ }
-    USER = null; AUTH.mode = "login"; AUTH.msg = "Cerraste sesión."; renderAuth();
+    USER = null; PLAN = null; AUTH.mode = "login"; AUTH.msg = "Cerraste sesión."; renderAuth();
   }
 });
 document.addEventListener("submit", async (e) => {
@@ -671,16 +789,6 @@ addEventListener("scroll", () => { tip.style.opacity = 0; }, { passive: true });
 /* ---------- arranque ---------- */
 async function start() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-  try {
-    PLAN = await (await fetch("/plan.json")).json();
-  } catch {
-    $("#view").innerHTML = `<div class="loading">No se pudo cargar el plan. Revisá tu conexión y recargá.</div>`;
-    return;
-  }
-  OB = PLAN.mods.flatMap((m, mi) => m.items.map((i) => ({ ...i, mod: mi, kind: "ob" })));
-  ING = PLAN.ing.map((i) => ({ ...i, kind: "in" }));
-  OPT = PLAN.opts.map((i) => ({ ...i, kind: "op" }));
-  for (const i of OB.concat(ING, OPT)) BY[i.c] = i;
 
   onAuthChange((ev) => { if (ev === "logout" && USER) { USER = null; AUTH.mode = "login"; renderAuth(); } });
 

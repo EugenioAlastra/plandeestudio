@@ -1,6 +1,6 @@
-"""Genera public/plan.json (plan de estudios SIN notas) a partir del Excel del SIU.
+"""Genera public/planes/2004.json (Plan 110, Ord. 110/2004-CS, SIN notas) a partir del Excel del SIU.
 
-Uso: python3 src/extract.py plan_estudios.xls public/plan.json
+Uso: python3 src/extract.py plan_estudios.xls public/planes/2004.json
 """
 import json, os, re, sys, unicodedata
 import xlrd
@@ -61,10 +61,11 @@ for r in range(sheet.nrows):
         item["pts"] = float(row[7]) if row[7] != "" else 25.0
         opts.append(item)
 
-# Correlativas: src/correlativas.json, {"codigo": {"cr": [regulares para cursar], "ca": [aprobadas para cursar], "ra": [aprobadas para rendir]}}
-cor_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "correlativas.json")
+# Correlativas: src/correlativas-2004.json, {"codigo": {"cr": [regulares para cursar], "ca": [aprobadas para cursar], "ra": [aprobadas para rendir]}}
+cor_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "correlativas-2004.json")
 cor = json.load(open(cor_path, encoding="utf-8")) if os.path.exists(cor_path) else {}
-out = {"carrera": "Ingeniería Industrial", "plan": "Plan 110", "ord": "Ord. 110/2004-CS", "optPtsReq": 100, "optHoras": 60,
+out = {"id": "2004", "carrera": "Ingeniería Industrial", "plan": "Plan 110", "anio": 2004, "ord": "Ord. 110/2004-CS", "ordCorta": "Ord. 110/04",
+       "optMode": "pts", "optPtsReq": 100, "optHoras": 60,
        "reglas": {"ingTecnicoAntesSem": 7, "ingColoquialAntesSem": 9},
        "mods": mods, "ing": ing, "opts": opts, "cor": cor}
 with open(sys.argv[2], "w", encoding="utf-8") as f:

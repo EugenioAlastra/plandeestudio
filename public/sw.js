@@ -1,6 +1,6 @@
 // Service worker: la app abre sin conexión; los datos del usuario (/api) nunca se guardan en caché.
-const CACHE = "miplan-v1";
-const SHELL = ["/", "/app.js", "/plan.json", "/manifest.webmanifest", "/icons/logo-96.png", "/icons/icon-192.png", "/icons/favicon-32.png"];
+const CACHE = "miplan-v2";
+const SHELL = ["/", "/app.js", "/manifest.webmanifest", "/icons/logo-96.png", "/icons/icon-192.png", "/icons/favicon-32.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -1,25 +1,35 @@
 # Mi Plan de Estudios
 
-App instalable (PWA) para seguir el plan de estudios de Ingeniería Industrial (Plan 110).
-Cada persona crea su cuenta con email y contraseña, carga sus notas y ve su avance desde cualquier dispositivo.
+App instalable (PWA) para seguir el plan de estudios de Ingeniería Industrial (UNCuyo).
+Cada persona crea su cuenta con email y contraseña, elige su plan de estudios (una sola vez, después no se puede cambiar),
+carga sus notas y ve su avance desde cualquier dispositivo.
 
-- **Inicio**: avance de carrera, aprobadas / en curso / pendientes, avance de obligatorias, inglés y optativas.
-- **Plan**: las 39 materias obligatorias por semestre (estado, nota, fecha y forma de aprobación).
-- **Inglés**: Inglés Técnico e Inglés Coloquial.
-- **Optativas**: catálogo completo; cada optativa suma sus puntos (25) y se necesitan 100 pts.
-- **Estadísticas** (desde "Ver más"): promedio, distribución de notas, avance por año, promoción vs. examen.
+Planes disponibles:
+
+- **Plan 110** (Ord. 110/2004-CS): 39 obligatorias, Inglés Técnico y Coloquial aparte, 100 pts de optativas (25 por optativa),
+  con el régimen de correlativas del SIU (para cursar y para aprobar).
+- **Plan 2023** (Ord. 7/2023-CD, ratificada por Ord. 96/2023-CS): 47 espacios obligatorios (incluye Inglés I, II y III y la
+  Práctica de Actividad Física Saludable) y 3 optativas/electivas de 45 hs. 3.886 hs y 315 créditos.
+  La ordenanza no fija las correlativas: se cargan en `src/correlativas-2023.json` cuando la Facultad las publique.
+
+Secciones: Inicio (avance, próximos exámenes, materias que podés cursar), Plan, Inglés, Optativas, Perfil y Estadísticas
+(promedio, simulador de promedio, distribución de notas, avance por año, horas y créditos).
 
 ## Cómo funciona
 
-- `public/`: la app (HTML, service worker, manifest, íconos, `plan.json` con el plan **sin notas**).
+- `public/`: la app (HTML, service worker, manifest, íconos) y `planes/<id>.json` con cada plan **sin notas**.
 - `src/app.js`: lógica del cliente; `npm run build` la empaqueta en `public/app.js`.
 - `netlify/functions/progreso.mjs`: API `/api/progreso`. Guarda el progreso de cada usuario en Netlify Blobs,
-  con su id de Netlify Identity como clave (nadie puede leer las notas de otro).
+  con su id de Netlify Identity como clave (nadie puede leer las notas de otro). El plan elegido queda fijo en el servidor.
 - Cuentas: Netlify Identity (debe estar activado en el panel del sitio).
 
-## Actualizar el plan desde un Excel nuevo del SIU
+## Regenerar los planes
 
 ```bash
 pip install xlrd
-python3 src/extract.py plan_estudios.xls public/plan.json
+python3 src/extract.py plan_estudios.xls public/planes/2004.json   # Plan 110, desde el Excel del SIU + src/correlativas-2004.json
+python3 src/plan2023.py public/planes/2023.json                     # Plan 2023, desde la ordenanza
 ```
+
+Correlativas: `src/correlativas-<plan>.json`, con la forma
+`{"código": {"cr": [regulares para cursar], "ca": [aprobadas para cursar], "ra": [aprobadas para aprobar]}}`.

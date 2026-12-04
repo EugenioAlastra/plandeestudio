@@ -3,7 +3,9 @@
 import { getStore } from "@netlify/blobs";
 import { getUser, refreshSession, verifyRequestOrigin } from "@netlify/identity";
 
-const CODE = /^\d{5}$/;
+// Códigos: Plan 110 (2004) usa los del SIU (5 dígitos); Plan 2023 usa "23-NN" (Nº de espacio en la Ord. 7/2023-CD).
+const CODE = /^(\d{5}|23-\d{2})$/;
+const PLANS = new Set(["2004", "2023"]);
 const STATES = new Set(["P", "C", "R", "A"]);
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -21,6 +23,9 @@ function cleanEntry(e) {
   if (e.s === "A" && nota == null) return null;
   if (e.s === "P" || e.s === "C") nota = null;
   const out = { s: e.s, nota, o: str(e.o, 20), f: str(e.f, 10), t };
+  // Nombre de la optativa/electiva que cursó (Plan 2023).
+  const on = str(e.on, 80).trim();
+  if (on) out.on = on;
   // Próximo examen (agenda): fecha AAAA-MM-DD y tipo.
   if (e.px && typeof e.px === "object" && /^\d{4}-\d{2}-\d{2}$/.test(e.px.f || "")) out.px = { f: e.px.f, k: str(e.px.k, 15) };
   return out;
@@ -43,8 +48,11 @@ export default async (req) => {
   }
 
   if (req.method === "DELETE") {
-    await store.delete(key);
-    return json(empty());
+    // Borra las notas pero conserva el perfil (y con él, el plan elegido).
+    const doc = (await store.get(key, { type: "json" })) || empty();
+    const out = { ...empty(), perfil: doc.perfil || {}, updated: Date.now() };
+    await store.setJSON(key, out);
+    return json(out);
   }
 
   if (req.method === "POST") {
@@ -65,9 +73,13 @@ export default async (req) => {
       if (!cur || e.t >= cur.t) doc.items[c] = e;
     }
     const p = body && body.perfil;
+    // El plan de estudios se elige una sola vez: si ya hay uno guardado, no se cambia.
+    const locked = doc.perfil.plan;
+    const plan = locked || (p && PLANS.has(p.plan) ? p.plan : undefined);
     if (p && typeof p === "object" && Number(p.t) >= (doc.perfil.t || 0)) {
       doc.perfil = { nombre: str(p.nombre, 80), legajo: str(p.legajo, 20), t: Number(p.t) };
     }
+    if (plan) doc.perfil.plan = plan;
     if (Object.keys(doc.items).length > 1200) return json({ error: "Demasiados datos." }, 413);
     doc.updated = Date.now();
     await store.setJSON(key, doc);
