@@ -508,11 +508,14 @@ body.pdfv .app,body.pdfv nav{display:none}
 body.pdfv #pdoc{display:block}
 .sec button svg{vertical-align:-2px}
 .pdbar{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;padding:max(10px,env(safe-area-inset-top)) 14px 10px;background:#121418;color:#fff;box-shadow:0 4px 18px rgba(0,0,0,.45)}
-.pdbar p{flex:1;font-size:12px;line-height:1.35;color:var(--ink);margin:0}.pdbar .btn{flex:none;gap:6px}
+.pdbar p{flex:1;font-size:12px;line-height:1.35;color:var(--ink);margin:0}.pdbar .btn{flex:none;gap:6px}.pdmode{flex:none;width:150px;margin:0}.pdmode button{min-height:36px;font-size:12px}
 .pdload{color:var(--mute);text-align:center;padding:40px}
 .pdpages{--z:1;padding:16px 0 40px}
 .pdpg{position:relative;width:210mm;height:296.5mm;overflow:hidden;background:var(--bg);color:var(--ink);font:12px/1.45 Poppins,system-ui,sans-serif;box-sizing:border-box}
 .pdpages .pdpg{zoom:var(--z);margin:0 auto 18px;box-shadow:0 10px 40px rgba(0,0,0,.6);border-radius:6px}
+.pdpg{--st:#24272d}
+body.pdl .pdpg{--bg:#fff;--s1:#f1f2f4;--line:rgba(0,0,0,.1);--ink:#15171b;--mute:#5b6069;--st:#e2e4e8}
+body.pdl .pdc:not(.t) .pdct li{background:#e2e4e8}
 .pdpg,.pdpg *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .pdmeasure{position:absolute;left:-9999px;top:0;visibility:hidden}
 .pdin{position:absolute;top:13mm;left:12mm;right:12mm;bottom:17mm;display:flex;flex-direction:column}
@@ -541,9 +544,9 @@ body.pdfv #pdoc{display:block}
 .pdml{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:3px 9px;font-size:9px;color:var(--mute)}.pdml span{display:flex;align-items:center;gap:4px}.pdml i{width:8px;height:8px;border-radius:2px}
 .pdgrid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.pdgrid .pdwk{font-size:9.5px;text-align:center;color:var(--mute);font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding-bottom:2px}
 .pdc{min-height:0;border:1px solid var(--line);border-radius:6px;padding:3px 4px;font-size:10px;background:var(--s1);overflow:hidden;color:var(--ink)}
-.pdc.e{border:0;background:transparent}.pdc.hoy{outline:2px solid #fff;outline-offset:-2px}
+.pdc.e{border:0;background:transparent}.pdc.hoy{outline:2px solid var(--ink);outline-offset:-2px}
 .pdch{display:flex;align-items:baseline;gap:4px}.pdch b{font-size:12px;font-weight:800}
-.pdc.t{border-color:transparent}.pdc.r{background:repeating-linear-gradient(135deg,var(--s1) 0 5px,#24272d 5px 10px);color:var(--mute)}
+.pdc.t{border-color:transparent}.pdc.r{background:repeating-linear-gradient(135deg,var(--s1) 0 5px,var(--st) 5px 10px);color:var(--mute)}
 .pdch span{font-weight:700;line-height:1.2;font-size:8.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pdct{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:1px}
 .pdct li{font-size:8px;line-height:12px;font-weight:500;padding:0 3px;max-height:36px;border-radius:3px;background:rgba(0,0,0,.2);overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere}
@@ -556,10 +559,11 @@ body.pdfv #pdoc{display:block}
 .pde li>span{flex:none;width:11px;height:11px;border:1.5px solid var(--mute);border-radius:3px;font-size:9px;line-height:9px;text-align:center;margin-top:2px;color:#fff}
 .pde li.ok{color:var(--mute);text-decoration:line-through}.pde li.ok>span{background:var(--red);border-color:var(--red)}
 .pdmut{margin:3px 0 0;color:var(--mute);font-size:11px}.pdnt{margin:3px 0 0;font-style:italic;font-size:11px;color:var(--ink)}
-@media(max-width:600px){.pdbar p{font-size:11px}}
+@media(max-width:600px){.pdbar{flex-wrap:wrap}.pdbar p{order:5;flex-basis:100%;font-size:11px}.pdmode{margin-left:auto}}
 @page{size:A4;margin:0}
 @media print{
   html,body.pdfv{background:#050506!important;margin:0!important;padding:0!important}
+  html:has(body.pdl),body.pdfv.pdl{background:#fff!important;margin:0!important;padding:0!important}
   body.pdfv .pdbar,#toast,#tip,#ov,.pdmeasure{display:none!important}
   .pdpages{padding:0}
   .pdpages .pdpg{zoom:1;margin:0;box-shadow:none;border-radius:0;break-after:page;page-break-after:always}

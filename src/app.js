@@ -1252,9 +1252,10 @@ async function printPlan(pid) {
   });
   document.title = "Planificación – " + title;
   closeSheet();
-  $("#pdoc").innerHTML = `<div class="pdbar"><button class="btn ghost sm" data-act="pdfx">${I("left", 16, 2)} Volver</button><p>Tocá <b>Guardar PDF</b> y en la ventana de impresión elegí <b>Guardar como PDF</b>. Después lo compartís por WhatsApp, mail o donde quieras.</p><button class="btn sm" data-act="pdfgo">${I("dl", 16, 2)} Guardar PDF</button></div>
+  $("#pdoc").innerHTML = `<div class="pdbar"><button class="btn ghost sm" data-act="pdfx">${I("left", 16, 2)} Volver</button><p>Elegí cómo lo querés, tocá <b>Guardar PDF</b> y en la ventana de impresión elegí <b>Guardar como PDF</b>.</p><div class="seg two pdmode">${[["d", "Oscuro"], ["l", "Claro"]].map(([v, n]) => `<button data-act="pdth" data-v="${v}" class="${pdTheme() === v ? "on" : ""}">${n}</button>`).join("")}</div><button class="btn sm" data-act="pdfgo">${I("dl", 16, 2)} Guardar PDF</button></div>
   <div class="pdpages" id="pdpages"><p class="pdload">Armando el PDF…</p></div><section class="pdpg pdmeasure" aria-hidden="true"><div class="pdin"><div id="pdm"></div></div></section>`;
   document.body.classList.add("pdfv");
+  document.body.classList.toggle("pdl", pdTheme() === "l");
   window.scrollTo(0, 0);
   try { await document.fonts.ready; } catch { /* sigue con la fuente que haya */ }
   // Paginado: se mide cada bloque y se arman las hojas A4 una por una.
@@ -1299,7 +1300,14 @@ async function printPlan(pid) {
 // Vista previa: las hojas A4 se achican para entrar en la pantalla.
 function fitPdf() { const b = $("#pdpages"); if (b) b.style.setProperty("--z", Math.min(1, (innerWidth - 20) / 794).toFixed(3)); }
 addEventListener("resize", () => { if (document.body.classList.contains("pdfv")) fitPdf(); });
-function closePdf() { document.body.classList.remove("pdfv"); $("#pdoc").innerHTML = ""; document.title = "Mi Plan de Estudios"; }
+// Modo del PDF (oscuro o claro): se recuerda para la próxima vez.
+function pdTheme() { try { return localStorage.getItem("miplan:pdth") === "l" ? "l" : "d"; } catch { return "d"; } }
+function setPdTheme(v) {
+  try { localStorage.setItem("miplan:pdth", v); } catch { /* sin almacenamiento */ }
+  document.body.classList.toggle("pdl", v === "l");
+  document.querySelectorAll('[data-act="pdth"]').forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+}
+function closePdf() { document.body.classList.remove("pdfv", "pdl"); $("#pdoc").innerHTML = ""; document.title = "Mi Plan de Estudios"; }
 
 // Un solo lugar para todo el plan: obligatorias, inglés y optativas, con su avance en cada pestaña.
 function carreraTabs(on) {
@@ -2045,6 +2053,7 @@ document.addEventListener("click", async (e) => {
   else if (a === "pdf") printPlan(b.dataset.p);
   else if (a === "pdfgo") window.print();
   else if (a === "pdfx") closePdf();
+  else if (a === "pdth") setPdTheme(b.dataset.v);
   else if (a === "auwd") { readAuto(); const d = +b.dataset.d; AU.wd = AU.wd.includes(d) ? AU.wd.filter((x) => x !== d) : AU.wd.concat(d); drawAuto(); }
   else if (a === "aurat") { readAuto(); AU.ratio = +b.dataset.v; drawAuto(); }
   else if (a === "austep") { readAuto(); const k = b.dataset.k; AU[k] = Math.max(0, Math.min(30, AU[k] + +b.dataset.d)); drawAuto(); }
