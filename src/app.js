@@ -763,11 +763,11 @@ function calCard(pr) {
       if (me) {
         const ts = me.e.ts || [], ok = ts.filter((t) => t.ok).length;
         cls += " pt"; style = `--c:${DT[me.e.k].c}`;
-        inner = `<small class="pcl">${DT[me.e.k].s}</small>${ts.length ? `<small class="pck${ok === ts.length ? " done" : ""}">${ok === ts.length ? "✓" : ok + "/" + ts.length}</small>` : ""}`;
+        inner = `<small class="pcl">${DT[me.e.k].s}</small>${ts.length ? `<small class="pck${ok === ts.length ? " done" : ""}">${ok === ts.length ? "✓" : ok + "/" + ts.length}</small>` : ""}${cellTasks([me], false)}`;
       }
     } else if (shown.length) {
       cls += " tint"; style = `--c:${DT[shown[0].e.k].c}`;
-      inner = `<span class="pps">${shown.slice(0, 3).map((x) => { const p = projOf(x.e.p), ts = x.e.ts || [], dn = ts.length && ts.every((t) => t.ok); return `<i class="${dn ? "dn" : ""}" style="--c:${DT[x.e.k].c};--pc:${pcol(p)}">${dn ? "✓" : ""}${esc(pAb(p))}</i>`; }).join("")}${shown.length > 3 ? `<i class="more">+${shown.length - 3}</i>` : ""}</span>`;
+      inner = `<span class="pps">${shown.slice(0, 3).map((x) => { const p = projOf(x.e.p), ts = x.e.ts || [], dn = ts.length && ts.every((t) => t.ok); return `<i class="${dn ? "dn" : ""}" style="--c:${DT[x.e.k].c};--pc:${pcol(p)}">${dn ? "✓" : ""}${esc(pAb(p))}</i>`; }).join("")}${shown.length > 3 ? `<i class="more">+${shown.length - 3}</i>` : ""}</span>${cellTasks(shown, true)}`;
     }
     if (rest) cls += " rest";
     if (f === h) cls += " hoy"; else if (f < h) cls += " past";
@@ -783,7 +783,7 @@ function calCard(pr) {
     <button class="br${PL.brush === "x" ? " on" : ""}" data-act="pbrush" data-k="x">${I("erase", 16, 2)}Borrar</button></div>`;
   const forRow = !pr && PL.brush ? `<div class="bfor"><span>Pintar para:</span>${P.map((p) => `<button class="pch sm${tgt === p.id ? " on" : ""}" data-act="pbp" data-p="${p.id}">${pbadge(p, " sm")}${esc(p.n.length > 18 ? p.ab : p.n)}</button>`).join("")}<button class="pch sm${tgt === "" ? " on" : ""}" data-act="pbp" data-p="g">General</button></div>` : "";
   const hint = PL.brush ? (PL.brush === "x" ? `Tocá o arrastrá sobre los días para despintarlos${pr ? "" : ` de <b>${esc(pNm(projOf(tgt)))}</b>`}.` : `Tocá o arrastrá sobre los días para pintarlos de <b style="color:${DT[PL.brush].c}">${DT[PL.brush].n.toLowerCase()}</b>${pr ? "" : ` para <b>${esc(pNm(projOf(tgt)))}</b>`}. Tocá un día ya pintado para despintarlo. Elegí <b>Ver</b> para cargar tareas.`)
-    : "Elegí un color y pintá los días (podés arrastrar). Tocá un día para ver y cargar sus tareas.";
+    : `Elegí un color y pintá los días (podés arrastrar). Tocá un día para ver y cargar sus tareas. Para pasar una tarea a otro día, ${matchMedia("(pointer: coarse)").matches ? "mantenela apretada un momento y arrastrala" : "arrastrala"}.`;
   return `<section class="card pcal">
   <div class="pcalh"><button class="pnav" data-act="pmon" data-d="-1" aria-label="Mes anterior">${I("left", 18, 2)}</button><b>${MES[m - 1]} ${y}</b><button class="pnav" data-act="pmon" data-d="1" aria-label="Mes siguiente">${I("chev", 18, 2)}</button>
   <span class="sp"></span>${PL.m !== h.slice(0, 7) ? `<button class="hoyb" data-act="pmon" data-d="0">Hoy</button>` : ""}<button class="hoyb" data-act="prange">${I("brush", 14, 2)} Rango</button></div>
@@ -1073,6 +1073,64 @@ function applyAuto() {
   if (!ch.size) { toast("Tu calendario ya estaba así"); return; }
   PL.m = from.slice(0, 7);
   setColl([...ch].map(([id, e]) => ["pd", id, e]), `Calendario armado${dist ? " con tareas" : ""}: ${[...ch.values()].filter((e) => !e.del).length} días`);
+}
+
+/* tareas dentro de cada día del calendario, que se pueden arrastrar a otro día */
+const tkShort = (t) => t.x.replace(/^(Estudiar:|Ejercicios de|Repasar|Autoevaluación:|TP:)\s+/i, "").replace(/^Unidad\s*/i, "U");
+function cellTasks(list, gen) {
+  const all = [];
+  for (const x of list) for (const t of x.e.ts || []) all.push({ x, t });
+  if (!all.length) return "";
+  const max = 3, p0 = (x) => pcol(projOf(x.e.p));
+  return `<span class="ptks">${all.slice(0, max).map(({ x, t }) => `<span class="ptk${t.ok ? " ok" : ""}${gen ? " g" : ""}" data-tk="${esc(x.id)}" data-ti="${esc(t.i)}" style="--c:${DT[x.e.k].c};--pc:${p0(x)}" title="${esc(t.x)}">${esc(tkShort(t))}</span>`).join("")}${all.length > max ? `<span class="ptk more">+${all.length - max} más</span>` : ""}</span>`;
+}
+function moveTask(fromId, ti, f) {
+  const e = DOC.pd[fromId];
+  if (!e || e.del || e.f === f) return;
+  const t = (e.ts || []).find((x) => x.i === ti);
+  if (!t) return;
+  const to = dayId(e.p, f), cur = DOC.pd[to], live = cur && !cur.del, base = live ? cur : { p: e.p || "", f, k: e.k };
+  if ((base.ts || []).length >= 40) { toast("Ese día ya tiene 40 tareas"); return; }
+  const nt = { ...t };
+  delete nt.a; // movida a mano: "Repartir temario" ya no la reemplaza
+  if (t.tp && base.k !== e.k && base.k !== "de" && base.k !== "ex") {
+    const p = projOf(e.p), top = p && (p.tm || []).find((m) => m.i === t.tp);
+    if (top) { const [v, st] = TPV[base.k] || TPV.es; nt.x = `${v} ${top.x}`.slice(0, 120); nt.st = st; }
+  }
+  setColl([["pd", fromId, { ...e, ts: e.ts.filter((x) => x.i !== ti) }], ["pd", to, { ...base, ts: (base.ts || []).concat(nt) }]],
+    `Tarea pasada al ${fdate(f)}${live ? "" : ` (día de ${DT[base.k].n.toLowerCase()})`}`);
+}
+let TD = null, TDSKIP = false;
+function tdStart() {
+  if (!TD || TD.on) return;
+  TD.on = true;
+  clearTimeout(TD.timer);
+  TD.chip.classList.add("drag");
+  const g = document.createElement("div");
+  g.id = "tkghost"; g.textContent = TD.chip.title;
+  document.body.appendChild(g); TD.g = g;
+  tdMove(TD.x, TD.y);
+  if (navigator.vibrate) try { navigator.vibrate(12); } catch { /* sin vibración */ }
+}
+function tdMove(x, y) {
+  TD.x = x; TD.y = y;
+  if (!TD.on) return;
+  TD.g.style.left = x + "px"; TD.g.style.top = y + "px";
+  const el = document.elementFromPoint(x, y), c = el && el.closest(".pgrid [data-day]");
+  if (TD.over && TD.over !== c) TD.over.classList.remove("drop");
+  if (c) c.classList.add("drop");
+  TD.over = c;
+}
+function tdEnd(drop) {
+  if (!TD) return;
+  const d = TD; TD = null;
+  clearTimeout(d.timer);
+  if (!d.on) return;
+  TDSKIP = true; setTimeout(() => { TDSKIP = false; }, 350);
+  if (d.g) d.g.remove();
+  d.chip.classList.remove("drag");
+  if (d.over) d.over.classList.remove("drop");
+  if (drop && d.over) moveTask(d.id, d.ti, d.over.dataset.day);
 }
 
 /* hoja: pintar un rango */
@@ -2015,6 +2073,25 @@ document.addEventListener("pointermove", (e) => {
 const dragEnd = () => { if (!DRAG) return; const d = DRAG; DRAG = null; paintDays([...d.set], d.erase); };
 document.addEventListener("pointerup", dragEnd);
 document.addEventListener("pointercancel", dragEnd);
+
+/* arrastrar una tarea del calendario a otro día (con el mouse: arrastrar; en el celular: mantener apretada y arrastrar) */
+document.addEventListener("pointerdown", (e) => {
+  if (PL.brush || e.button > 0) return;
+  const chip = e.target.closest && e.target.closest(".pgrid [data-tk]");
+  if (!chip) return;
+  TD = { id: chip.dataset.tk, ti: chip.dataset.ti, chip, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse", on: false };
+  if (TD.touch) TD.timer = setTimeout(tdStart, 300);
+});
+document.addEventListener("pointermove", (e) => {
+  if (!TD) return;
+  if (!TD.on && Math.hypot(e.clientX - TD.x0, e.clientY - TD.y0) > 6) { if (TD.touch) { tdEnd(false); return; } tdStart(); }
+  tdMove(e.clientX, e.clientY);
+});
+document.addEventListener("pointerup", () => tdEnd(true));
+document.addEventListener("pointercancel", () => tdEnd(false));
+document.addEventListener("touchmove", (e) => { if (TD && TD.on) e.preventDefault(); }, { passive: false });
+document.addEventListener("contextmenu", (e) => { if (e.target.closest && e.target.closest(".pgrid [data-tk]")) e.preventDefault(); });
+document.addEventListener("click", (e) => { if (TDSKIP) { TDSKIP = false; e.preventDefault(); e.stopPropagation(); } }, true);
 
 /* tooltips de gráficos */
 const tip = $("#tip");
