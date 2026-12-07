@@ -1187,26 +1187,42 @@ function applyRange() {
 
 /* exportar la planificación (vista para imprimir o guardar como PDF) */
 const dtx = (k) => (k === "pr" || k === "re" ? "#111" : "#fff");
-const pdfTks = (x) => ((x.e.ts || []).length ? `<ul class="pdct">${x.e.ts.map((t) => `<li class="${t.ok ? "ok" : ""}">${t.ok ? "✓ " : ""}${esc(tkShort(t))}</li>`).join("")}</ul>` : "");
-function pdfMonth(ym, byD, p) {
+// Tareas dentro de un día del calendario del PDF (hasta "cap"; el resto se resume en "+N más").
+function pdfTks(x, cap) {
+  const ts = x.e.ts || [];
+  if (!ts.length || cap <= 0) return ts.length ? `<ul class="pdct"><li class="more">+${ts.length} tarea${ts.length > 1 ? "s" : ""}</li></ul>` : "";
+  const n = ts.length > cap ? cap - 1 : cap;
+  return `<ul class="pdct">${ts.slice(0, n).map((t) => `<li class="${t.ok ? "ok" : ""}">${t.ok ? "✓ " : ""}${esc(tkShort(t))}</li>`).join("")}${ts.length > n ? `<li class="more">+${ts.length - n} más</li>` : ""}</ul>`;
+}
+// Un mes completo (nunca se corta entre hojas). gridMm: alto disponible si hay que recortar tareas; sin él se muestran todas.
+function pdfMonth(ym, byD, p, used, gridMm) {
   const [y, m] = ym.split("-").map(Number), off = (new Date(y, m - 1, 1).getDay() + 6) % 7, nd = new Date(y, m, 0).getDate(), h = hoyS(), o = pOrder();
-  const cells = "LMMJVSD".split("").map((c) => `<span class="wk">${c}</span>`);
+  const weeks = Math.ceil((off + nd) / 7), rowMm = gridMm ? (gridMm - 7) / weeks - 1 : 1e4;
+  const cells = "LMMJVSD".split("").map((c, i) => `<span class="pdwk">${["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"][i]}</span>`);
   for (let i = 0; i < off; i++) cells.push(`<div class="pdc e"></div>`);
+  let n = 0;
   for (let d = 1; d <= nd; d++) {
     const f = `${ym}-${String(d).padStart(2, "0")}`, L = (byD[f] || []).sort((a, b) => o(a) - o(b));
     const rest = L.some((x) => !x.e.p && x.e.k === "de"), shown = L.filter((x) => x.e.p || x.e.k !== "de");
     const hoy = f === h ? " hoy" : "";
+    if (shown.length) n++;
     if (p) {
-      const me = shown.find((x) => x.e.p === p.id);
-      cells.push(me ? `<div class="pdc t${hoy}" style="background:${DT[me.e.k].c};color:${dtx(me.e.k)}"><b>${d}</b><span>${DT[me.e.k].n}</span>${pdfTks(me)}</div>`
-        : `<div class="pdc${rest ? " r" : ""}${hoy}"><b>${d}</b>${rest ? "<span>Descanso</span>" : ""}</div>`);
+      const me = shown.find((x) => x.e.p === p.id), cap = Math.max(1, Math.floor((rowMm - 10) / 6.4));
+      cells.push(me ? `<div class="pdc t${hoy}" style="background:${DT[me.e.k].c};color:${dtx(me.e.k)}"><div class="pdch"><b>${d}</b><span>${DT[me.e.k].n}</span></div>${pdfTks(me, cap)}</div>`
+        : `<div class="pdc${rest ? " r" : ""}${hoy}"><div class="pdch"><b>${d}</b>${rest ? "<span>Descanso</span>" : ""}</div></div>`);
     } else {
-      cells.push(`<div class="pdc${rest ? " r" : ""}${hoy}"><b>${d}</b>${shown.map((x) => { const q = projOf(x.e.p); return `<i style="background:${DT[x.e.k].c};color:${dtx(x.e.k)};border-left:3px solid ${pcol(q)}">${esc(pAb(q))} · ${DT[x.e.k].s}</i>${pdfTks(x)}`; }).join("")}</div>`);
+      let cap = Math.floor((rowMm - 7 - shown.length * 4.6) / 6.4);
+      cells.push(`<div class="pdc${rest ? " r" : ""}${hoy}"><div class="pdch"><b>${d}</b>${rest ? "<span>Descanso</span>" : ""}</div>${shown.map((x) => {
+        const q = projOf(x.e.p), c = Math.max(0, Math.min((x.e.ts || []).length, cap));
+        const html = `<i style="background:${DT[x.e.k].c};color:${dtx(x.e.k)};border-left:3px solid ${pcol(q)}">${esc(pAb(q))} · ${DT[x.e.k].s}</i>${pdfTks(x, c)}`;
+        cap -= Math.max(1, c); return html;
+      }).join("")}</div>`);
     }
   }
-  return `<div class="pdmon"><h3>${MES[m - 1]} ${y}</h3><div class="pdgrid">${cells.join("")}</div></div>`;
+  return `<div class="pdmon"><div class="pdmh"><h2 class="pdmt">${MES[m - 1]} <span>${y}</span></h2><div class="pdml">${DTK.filter((k) => used.has(k)).map((k) => `<span><i style="background:${DT[k].c}"></i>${DT[k].n}</span>`).join("")}</div></div>
+  <div class="pdgrid" style="grid-template-rows:7mm repeat(${weeks},minmax(${gridMm ? 0 : 17}mm,auto))">${cells.join("")}</div></div>`;
 }
-function printPlan(pid) {
+async function printPlan(pid) {
   const p = pid && pid !== "all" ? projOf(pid) : null, P = p ? [p] : projs(), o = pOrder(), h = hoyS();
   const L = pdAll().filter((x) => !p || x.e.p === p.id || (!x.e.p && x.e.k === "de")).sort((a, b) => a.e.f.localeCompare(b.e.f) || o(a) - o(b));
   if (!L.some((x) => x.e.p || x.e.k !== "de")) { toast("Todavía no pintaste días para exportar"); return; }
@@ -1214,37 +1230,75 @@ function printPlan(pid) {
   for (const x of L) (byD[x.e.f] ||= []).push(x);
   const months = [];
   for (let d = parseD(L[0].e.f.slice(0, 7) + "-01"); iso(d).slice(0, 7) <= L[L.length - 1].e.f.slice(0, 7); d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(iso(d).slice(0, 7));
-  const used = new Set(L.map((x) => x.e.k));
-  const cnt = {};
+  const used = new Set(L.map((x) => x.e.k)), cnt = {};
   for (const x of L) if (!p || x.e.p === p.id) cnt[x.e.k] = (cnt[x.e.k] || 0) + 1;
-  const who = nombre();
+  const who = nombre(), title = p ? p.n : "Todas mis materias";
   const head = p ? (() => {
     const s = pStats(p), ex = s.ex, d = ex ? dias(ex.e.f) : null;
-    return `<div class="pdh" style="--pc:${pcol(p)}"><div><small>Planificación de estudio${who ? " de " + esc(who) : ""}</small><h1>${esc(p.n)}</h1><p><span class="pdab" style="background:${pcol(p)}">${esc(p.ab)}</span> ${esc(p.k)}${ex ? ` · <b>${esc(flarga(ex.e.f))}</b>` : ""}</p></div>
-    ${ex && d >= 0 ? `<div class="pdcd"><b>${d}</b><span>${d === 1 ? "día" : "días"} para el ${esc(kl(p))}</span></div>` : ""}</div>
-    <p class="pdsum">Plan desde el ${esc(fdate(L[0].e.f))} hasta el ${esc(fdate(L[L.length - 1].e.f))}. Nivel ${s.lv.l} (${esc(s.lv.n)}) · preparación ${Math.round(s.prep * 100)}% · ${s.td} de ${s.tt} tareas hechas.</p>`;
+    return `<div class="pdh" style="--pc:${pcol(p)}"><div><small>Planificación de estudio${who ? " de " + esc(who) : ""}</small><h1>${esc(p.n)}</h1><p><span class="pdab" style="background:${pcol(p)}">${esc(p.ab)}</span> ${esc(p.k)}${ex ? ` · <b>${esc(flarga(ex.e.f))}</b>` : ""}</p><p class="pdrg">Del ${esc(fdate(L[0].e.f))} al ${esc(fdate(L[L.length - 1].e.f))}</p></div>
+    ${ex && d >= 0 ? `<div class="pdcd"><b>${d}</b><span>${d === 1 ? "día" : "días"} para el ${esc(kl(p))}</span></div>` : ""}</div>`;
   })() : `<div class="pdh" style="--pc:#1b84b0"><div><small>Planificación de estudio${who ? " de " + esc(who) : ""}</small><h1>Todas mis materias</h1><p>Desde el ${esc(fdate(L[0].e.f))} hasta el ${esc(fdate(L[L.length - 1].e.f))}</p></div></div>
-    <table class="pdt"><thead><tr><th>Materia</th><th>Qué rindo</th><th>Fecha</th><th>Faltan</th></tr></thead><tbody>${P.map((q) => { const ex = examOf(q.id), d = ex ? dias(ex.e.f) : null; return `<tr><td><span class="pdab" style="background:${pcol(q)}">${esc(q.ab)}</span> ${esc(q.n)}</td><td>${esc(q.k)}</td><td>${ex ? esc(fdate(ex.e.f)) : "–"}</td><td>${ex && d >= 0 ? d + (d === 1 ? " día" : " días") : "–"}</td></tr>`; }).join("")}</tbody></table>`;
-  const legend = `<h2>Qué significa cada color</h2><div class="pdleg">${DTK.filter((k) => used.has(k)).map((k) => `<div><i style="background:${DT[k].c}"></i><span><b>${DT[k].n}</b>${cnt[k] ? ` (${cnt[k]} día${cnt[k] > 1 ? "s" : ""})` : ""}: ${DT[k].d}</span></div>`).join("")}</div>
+    <div class="pdtb"><div class="pdtr4 pdth"><span>Materia</span><span>Qué rindo</span><span>Fecha</span><span>Faltan</span></div>${P.map((q) => { const ex = examOf(q.id), d = ex ? dias(ex.e.f) : null; return `<div class="pdtr4"><span><span class="pdab" style="background:${pcol(q)}">${esc(q.ab)}</span> ${esc(q.n)}</span><span>${esc(q.k)}</span><span>${ex ? esc(fdate(ex.e.f)) : "–"}</span><span>${ex && d >= 0 ? d + (d === 1 ? " día" : " días") : "–"}</span></div>`; }).join("")}</div>`;
+  const legend = `<div class="pdleg">${DTK.filter((k) => used.has(k)).map((k) => `<div style="--c:${DT[k].c}"><i></i><span><b>${DT[k].n}</b>${cnt[k] ? ` <em>${cnt[k]} día${cnt[k] > 1 ? "s" : ""}</em>` : ""}<br>${DT[k].d}</span></div>`).join("")}</div>
     ${p ? "" : `<p class="pdnote">En cada día figuran las iniciales de la materia (con su color al costado) y el tipo de día.</p>`}`;
-  const tm = p && (p.tm || []).length ? `<h2>Temario</h2><table class="pdt"><thead><tr><th>Tema</th><th>Días</th>${STG.map((g) => `<th class="c">${g.n}</th>`).join("")}</tr></thead><tbody>${p.tm.map((t) => `<tr><td>${esc(t.x)}</td><td class="pdtd">${(topicDays(p.id)[t.i] || []).map((d) => `<span style="background:${DT[d.k].c};color:${dtx(d.k)}">${DT[d.k].s} ${esc(fcorta(d.f))}</span>`).join(" ") || "–"}</td>${STG.map((g, j) => `<td class="c">${(t.b || 0) & (1 << j) ? "✓" : ""}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "";
-  const detail = Object.keys(byD).sort().map((f) => {
+  const dayItems = Object.keys(byD).sort().map((f) => {
     const items = byD[f].filter((x) => !p || x.e.p === p.id || x.e.k === "de");
-    return `<div class="pdday"><div class="pddh"><b>${esc(flarga(f))}</b>${f === h ? " <em>(hoy)</em>" : ""}</div>${items.map((x) => {
+    return `<div class="pdday"><div class="pddh"><b>${esc(flarga(f))}</b>${f === h ? " <em>hoy</em>" : ""}</div>${items.map((x) => {
       const q = projOf(x.e.p), ts = x.e.ts || [];
-      return `<div class="pde" style="border-color:${DT[x.e.k].c}"><span class="pdtag" style="background:${DT[x.e.k].c};color:${dtx(x.e.k)}">${DT[x.e.k].n}</span>${!p || !x.e.p ? ` <b>${esc(pNm(q))}</b>` : ""}
-      ${ts.length ? `<ul>${ts.map((t) => `<li class="${t.ok ? "ok" : ""}">${t.ok ? "☑" : "☐"} ${esc(t.x)}</li>`).join("")}</ul>` : `<p class="pdmut">${x.e.k === "de" ? "Día libre." : x.e.k === "ex" ? "¡Día del examen!" : DT[x.e.k].d}</p>`}
+      return `<div class="pde" style="--c:${DT[x.e.k].c}"><span class="pdtag" style="background:${DT[x.e.k].c};color:${dtx(x.e.k)}">${DT[x.e.k].n}</span>${!p || !x.e.p ? ` <b>${esc(pNm(q))}</b>` : ""}
+      ${ts.length ? `<ul>${ts.map((t) => `<li class="${t.ok ? "ok" : ""}"><span>${t.ok ? "✓" : ""}</span>${esc(t.x)}</li>`).join("")}</ul>` : `<p class="pdmut">${x.e.k === "de" ? "Día libre." : x.e.k === "ex" ? "¡Día del examen!" : DT[x.e.k].d}</p>`}
       ${x.e.nt ? `<p class="pdnt">Nota: ${esc(x.e.nt)}</p>` : ""}</div>`;
     }).join("")}</div>`;
-  }).join("");
-  $("#pdoc").innerHTML = `<div class="pdbar"><button class="btn ghost sm" data-act="pdfx">${I("left", 16, 2)} Volver</button><p>Tocá <b>Guardar PDF</b> y en la ventana de impresión elegí <b>Guardar como PDF</b>. Después lo compartís por WhatsApp, mail o donde quieras.</p><button class="btn sm" data-act="pdfgo">${I("dl", 16, 2)} Guardar PDF</button></div>
-  <article class="pdpage">${head}${legend}<h2>Calendario</h2>${months.map((ym) => pdfMonth(ym, byD, p)).join("")}${tm}<h2>Qué hago cada día</h2>${detail}
-  <p class="pdfoot">Generado con Mi Plan de Estudios el ${esc(flarga(h).toLowerCase())}.</p></article>`;
-  document.title = "Planificación – " + (p ? p.n : "todas mis materias");
+  });
+  document.title = "Planificación – " + title;
   closeSheet();
+  $("#pdoc").innerHTML = `<div class="pdbar"><button class="btn ghost sm" data-act="pdfx">${I("left", 16, 2)} Volver</button><p>Tocá <b>Guardar PDF</b> y en la ventana de impresión elegí <b>Guardar como PDF</b>. Después lo compartís por WhatsApp, mail o donde quieras.</p><button class="btn sm" data-act="pdfgo">${I("dl", 16, 2)} Guardar PDF</button></div>
+  <div class="pdpages" id="pdpages"><p class="pdload">Armando el PDF…</p></div><section class="pdpg pdmeasure" aria-hidden="true"><div class="pdin"><div id="pdm"></div></div></section>`;
   document.body.classList.add("pdfv");
   window.scrollTo(0, 0);
+  try { await document.fonts.ready; } catch { /* sigue con la fuente que haya */ }
+  // Paginado: se mide cada bloque y se arman las hojas A4 una por una.
+  const M = $("#pdm"), H = M.parentElement.clientHeight - 2;
+  const hOf = (html) => { M.innerHTML = html; return M.getBoundingClientRect().height; };
+  const pages = [];
+  let cur = [], usedH = 0;
+  const flush = () => { if (cur.length) pages.push({ html: cur.join("") }); cur = []; usedH = 0; };
+  const flow = (title, contTitle, headRow, items) => {
+    items.forEach((it, i) => {
+      const lead = i === 0 ? title + (headRow || "") : usedH === 0 ? contTitle + (headRow || "") : "";
+      let need = hOf(lead + it);
+      if (usedH && usedH + need > H) { flush(); const l2 = contTitle + (headRow || ""); need = hOf(l2 + it); cur.push(l2); }
+      else if (lead) cur.push(lead);
+      cur.push(it); usedH += need;
+    });
+  };
+  // La primera hoja lleva el encabezado y qué significa cada color; el mes ocupa el resto.
+  // Los meses se acomodan enteros: entran varios en una hoja si hay lugar, nunca uno partido en dos.
+  const intro = `<div class="pdintro">${head}${legend}</div>`, GAP = 22;
+  let grp = [intro], gh = hOf(intro);
+  for (const ym of months) {
+    let html = pdfMonth(ym, byD, p, used), need = hOf(html);
+    if (grp.length && gh + GAP + need > H) {
+      if (grp.length > 1 || grp[0] !== intro) { pages.push({ html: grp.join(""), cls: " mon" }); grp = []; gh = 0; }
+    }
+    const room = H - (grp.length ? gh + GAP : 0);
+    if (need > room) { html = pdfMonth(ym, byD, p, used, (room - 46) / 3.7795); need = room; }
+    grp.push(html); gh += (grp.length > 1 ? GAP : 0) + need;
+  }
+  pages.push({ html: grp.join(""), cls: " mon" });
+  flow(`<h2>Qué hago cada día</h2>`, `<h2>Qué hago cada día <small>continuación</small></h2>`, "", dayItems);
+  flush();
+  const N = pages.length, pad = (n) => String(n).padStart(2, "0");
+  const box = $("#pdpages");
+  if (!box) return;
+  box.innerHTML = pages.map((pg, i) => `<section class="pdpg${pg.cls || ""}"><div class="pdin">${pg.html}</div>
+    <footer class="pdft"><span class="pdfl"><i style="background:${p ? pcol(p) : "#1b84b0"}"></i>${esc(title)}</span><span class="pdpn"><span class="pdpb"><i style="width:${((i + 1) / N) * 100}%"></i></span><b>${pad(i + 1)}</b><em>/ ${pad(N)}</em></span></footer></section>`).join("");
+  document.querySelector(".pdmeasure").remove();
+  fitPdf();
 }
+// Vista previa: las hojas A4 se achican para entrar en la pantalla.
+function fitPdf() { const b = $("#pdpages"); if (b) b.style.setProperty("--z", Math.min(1, (innerWidth - 20) / 794).toFixed(3)); }
+addEventListener("resize", () => { if (document.body.classList.contains("pdfv")) fitPdf(); });
 function closePdf() { document.body.classList.remove("pdfv"); $("#pdoc").innerHTML = ""; document.title = "Mi Plan de Estudios"; }
 
 // Un solo lugar para todo el plan: obligatorias, inglés y optativas, con su avance en cada pestaña.
