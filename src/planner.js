@@ -4,13 +4,13 @@
 
 // Tipos de día: el color dice qué toca hacer.
 export const DT = {
-  es: { n: "Estudio", s: "Est", c: "#3b82f6" },
-  pr: { n: "Práctica", s: "Prác", c: "#eab308" },
-  tp: { n: "Trabajo práctico", s: "TP", c: "#14b8a6" },
-  re: { n: "Repaso", s: "Rep", c: "#22c55e" },
-  ev: { n: "Autoevaluación", s: "Auto", c: "#a855f7" },
-  ex: { n: "Examen", s: "Examen", c: "#ef4444" },
-  de: { n: "Descanso", s: "Desc", c: "#64748b" },
+  es: { n: "Estudio", s: "Est", c: "#3b82f6", d: "Aprender la teoría de los temas: leer, hacer resúmenes y entender." },
+  pr: { n: "Práctica", s: "Prác", c: "#eab308", d: "Resolver ejercicios y problemas de los temas." },
+  tp: { n: "Trabajo práctico", s: "TP", c: "#14b8a6", d: "Avanzar con trabajos prácticos o entregas." },
+  re: { n: "Repaso", s: "Rep", c: "#22c55e", d: "Volver sobre lo ya estudiado para afianzarlo." },
+  ev: { n: "Autoevaluación", s: "Auto", c: "#a855f7", d: "Simulacro de examen con tiempo y sin apuntes, para medir cómo voy." },
+  ex: { n: "Examen", s: "Examen", c: "#ef4444", d: "El día del examen." },
+  de: { n: "Descanso", s: "Desc", c: "#64748b", d: "Día libre o de vacaciones: no se estudia." },
 };
 export const DTK = Object.keys(DT);
 // Color propio de cada materia (marca sus iniciales).
