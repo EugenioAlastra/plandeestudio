@@ -5,9 +5,9 @@
 // Tipos de día: el color dice qué toca hacer.
 export const DT = {
   es: { n: "Estudio", s: "Est", c: "#3b82f6" },
-  pr: { n: "Práctica", s: "Prác", c: "#22c55e" },
+  pr: { n: "Práctica", s: "Prác", c: "#eab308" },
   tp: { n: "Trabajo práctico", s: "TP", c: "#14b8a6" },
-  re: { n: "Repaso", s: "Rep", c: "#f59e0b" },
+  re: { n: "Repaso", s: "Rep", c: "#22c55e" },
   ev: { n: "Autoevaluación", s: "Auto", c: "#a855f7" },
   ex: { n: "Examen", s: "Examen", c: "#ef4444" },
   de: { n: "Descanso", s: "Desc", c: "#64748b" },
