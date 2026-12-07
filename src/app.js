@@ -1292,7 +1292,7 @@ async function printPlan(pid) {
   const box = $("#pdpages");
   if (!box) return;
   box.innerHTML = pages.map((pg, i) => `<section class="pdpg${pg.cls || ""}"><div class="pdin">${pg.html}</div>
-    <footer class="pdft"><span class="pdfl"><i style="background:${p ? pcol(p) : "#1b84b0"}"></i>${esc(title)}</span><span class="pdpn"><span class="pdpb"><i style="width:${((i + 1) / N) * 100}%"></i></span><b>${pad(i + 1)}</b><em>/ ${pad(N)}</em></span></footer></section>`).join("");
+    <footer class="pdft"><span class="pdfl"><i></i>${esc(title)}</span><span class="pdpn"><span class="pdpb"><i style="width:${((i + 1) / N) * 100}%"></i></span><b>${pad(i + 1)}</b><em>/ ${pad(N)}</em></span></footer></section>`).join("");
   document.querySelector(".pdmeasure").remove();
   fitPdf();
 }
