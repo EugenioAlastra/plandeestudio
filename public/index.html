@@ -518,12 +518,15 @@ body.pdfv #pdoc{display:block}
 .pdpage h2{font-size:13px;margin:22px 0 8px;text-transform:uppercase;letter-spacing:.05em;color:#33373f;border-bottom:1px solid #e2e4e8;padding-bottom:4px}
 .pdleg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px}.pdleg div{display:flex;gap:8px;align-items:flex-start}.pdleg i{flex:none;width:16px;height:16px;border-radius:4px;margin-top:1px}
 .pdnote,.pdfoot{color:#5b6069;font-size:11px;margin:8px 0 0}.pdfoot{margin-top:20px;text-align:center}
-.pdmon{break-inside:avoid;page-break-inside:avoid;margin-bottom:14px}.pdmon h3{margin:0 0 6px;font-size:14px}
+.pdmon{margin-bottom:14px}.pdmon h3{margin:0 0 6px;font-size:14px;break-after:avoid;page-break-after:avoid}.pdpage h2{break-after:avoid;page-break-after:avoid}.pdc{break-inside:avoid;page-break-inside:avoid}
 .pdgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.pdgrid .wk{font-size:10px;text-align:center;color:#5b6069;font-weight:700}
 .pdc{min-height:52px;border:1px solid #e2e4e8;border-radius:6px;padding:3px 4px;font-size:10px;background:#fff;overflow:hidden}
 .pdc.e{border:0;background:transparent}.pdc b{font-size:11px}.pdc.hoy{outline:2px solid #15171b;outline-offset:-2px}
 .pdc.t{border-color:transparent}.pdc.r{background:repeating-linear-gradient(135deg,#eef0f3 0 5px,#dcdfe4 5px 10px)}
 .pdc span{display:block;font-weight:700;line-height:1.2;font-size:9.5px}
+.pdct{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:1px}
+.pdct li{font-size:8px;line-height:1.2;font-weight:500;padding:1px 2px;border-radius:3px;background:rgba(0,0,0,.14);overflow-wrap:anywhere}
+.pdc:not(.t) .pdct li{background:#f1f2f4;color:#15171b}.pdct li.ok{text-decoration:line-through;opacity:.7}
 .pdc i{display:block;font-style:normal;font-weight:700;border-radius:3px;padding:1px 3px;margin-top:2px;font-size:8.5px;line-height:1.3;white-space:nowrap;overflow:hidden}
 .pdt{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px}.pdt th,.pdt td{border-bottom:1px solid #e2e4e8;padding:5px 6px;text-align:left}.pdt th{font-size:11px;color:#5b6069}.pdt .c{text-align:center;width:13%}
 .pdday{break-inside:avoid;page-break-inside:avoid;margin-bottom:10px}.pddh{font-size:13px;margin-bottom:4px}.pddh em{color:#5b6069}

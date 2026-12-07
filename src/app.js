@@ -1187,6 +1187,7 @@ function applyRange() {
 
 /* exportar la planificación (vista para imprimir o guardar como PDF) */
 const dtx = (k) => (k === "pr" || k === "re" ? "#111" : "#fff");
+const pdfTks = (x) => ((x.e.ts || []).length ? `<ul class="pdct">${x.e.ts.map((t) => `<li class="${t.ok ? "ok" : ""}">${t.ok ? "✓ " : ""}${esc(tkShort(t))}</li>`).join("")}</ul>` : "");
 function pdfMonth(ym, byD, p) {
   const [y, m] = ym.split("-").map(Number), off = (new Date(y, m - 1, 1).getDay() + 6) % 7, nd = new Date(y, m, 0).getDate(), h = hoyS(), o = pOrder();
   const cells = "LMMJVSD".split("").map((c) => `<span class="wk">${c}</span>`);
@@ -1197,10 +1198,10 @@ function pdfMonth(ym, byD, p) {
     const hoy = f === h ? " hoy" : "";
     if (p) {
       const me = shown.find((x) => x.e.p === p.id);
-      cells.push(me ? `<div class="pdc t${hoy}" style="background:${DT[me.e.k].c};color:${dtx(me.e.k)}"><b>${d}</b><span>${DT[me.e.k].n}</span></div>`
+      cells.push(me ? `<div class="pdc t${hoy}" style="background:${DT[me.e.k].c};color:${dtx(me.e.k)}"><b>${d}</b><span>${DT[me.e.k].n}</span>${pdfTks(me)}</div>`
         : `<div class="pdc${rest ? " r" : ""}${hoy}"><b>${d}</b>${rest ? "<span>Descanso</span>" : ""}</div>`);
     } else {
-      cells.push(`<div class="pdc${rest ? " r" : ""}${hoy}"><b>${d}</b>${shown.map((x) => { const q = projOf(x.e.p); return `<i style="background:${DT[x.e.k].c};color:${dtx(x.e.k)};border-left:3px solid ${pcol(q)}">${esc(pAb(q))} · ${DT[x.e.k].s}</i>`; }).join("")}</div>`);
+      cells.push(`<div class="pdc${rest ? " r" : ""}${hoy}"><b>${d}</b>${shown.map((x) => { const q = projOf(x.e.p); return `<i style="background:${DT[x.e.k].c};color:${dtx(x.e.k)};border-left:3px solid ${pcol(q)}">${esc(pAb(q))} · ${DT[x.e.k].s}</i>${pdfTks(x)}`; }).join("")}</div>`);
     }
   }
   return `<div class="pdmon"><h3>${MES[m - 1]} ${y}</h3><div class="pdgrid">${cells.join("")}</div></div>`;
