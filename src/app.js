@@ -815,10 +815,17 @@ function vProj(p) {
   <div class="pacts"><button class="btn sm" data-act="pauto">${I("wand", 16, 2)} Armar calendario</button><button class="btn sm ghost" data-act="pdist">${I("list", 16, 2)} Repartir temario</button><button class="btn sm ghost" data-act="prange">${I("brush", 16, 2)} Pintar rango</button><button class="btn sm ghost" data-act="pdf" data-p="${p.id}">${I("dl", 16, 2)} Exportar PDF</button><button class="btn sm ghost" data-act="pedit" data-p="${p.id}">${I("gear", 16, 2)} Editar</button></div></section>`;
   return `${hero}<div class="plg"><div class="a-hoy">${hoyCard(p.id)}</div><div class="a-cal">${calCard(p)}</div><div class="a-cards">${temario(p)}</div><div class="a-next">${nextDays(p.id)}</div></div>`;
 }
+// Días en que aparece cada tema (por las tareas ligadas a él), ordenados por fecha.
+function topicDays(pid) {
+  const m = {};
+  for (const x of pdOf(pid)) for (const t of x.e.ts || []) if (t.tp) (m[t.tp] ||= []).push({ f: x.e.f, k: x.e.k, ok: t.ok });
+  for (const l of Object.values(m)) l.sort((a, b) => a.f.localeCompare(b.f));
+  return m;
+}
 function temario(p) {
-  const tm = p.tm || [];
+  const tm = p.tm || [], td = topicDays(p.id), h = hoyS();
   return `<div class="sec"><h2>Temario</h2><small class="mute">${tm.length ? `${tm.length} tema${tm.length > 1 ? "s" : ""}` : ""}</small></div><section class="card ptm">
-  ${tm.length ? tm.map((t) => `<div class="tmr"><span class="nm">${esc(t.x)}</span><span class="stg">${STG.map((g, j) => { const on = !!((t.b || 0) & (1 << j)); return `<button class="sg${on ? " on" : ""}" style="--c:${DT[g.k].c}" data-act="ptmb" data-t="${esc(t.i)}" data-j="${j}" title="${g.n}" aria-label="${g.n}: ${esc(t.x)}" aria-pressed="${on}">${g.l}</button>`; }).join("")}</span><button class="x sm" data-act="ptmdel" data-t="${esc(t.i)}" aria-label="Quitar tema">×</button></div>`).join("")
+  ${tm.length ? tm.map((t) => `<div class="tmr"><span class="nm">${esc(t.x)}<span class="tmd">${(td[t.i] || []).map((d) => `<button class="tmdc${d.ok ? " ok" : ""}${d.f < h && !d.ok ? " late" : ""}" style="--c:${DT[d.k].c}" data-act="pday" data-day="${d.f}" title="${DT[d.k].n} · ${esc(flarga(d.f))}${d.ok ? " · hecha" : ""}">${d.ok ? "✓ " : ""}${DT[d.k].s} ${esc(fcorta(d.f))}</button>`).join("") || `<small>Sin día asignado</small>`}</span></span><span class="stg">${STG.map((g, j) => { const on = !!((t.b || 0) & (1 << j)); return `<button class="sg${on ? " on" : ""}" style="--c:${DT[g.k].c}" data-act="ptmb" data-t="${esc(t.i)}" data-j="${j}" title="${g.n}" aria-label="${g.n}: ${esc(t.x)}" aria-pressed="${on}">${g.l}</button>`; }).join("")}</span><button class="x sm" data-act="ptmdel" data-t="${esc(t.i)}" aria-label="Quitar tema">×</button></div>`).join("")
     : `<p class="hint">Cargá las unidades o temas que entran. Después tocá <b>Repartir temario</b> y la app arma las tareas de cada día pintado.</p>`}
   <div class="tmadd"><input class="inp" id="tmx" maxlength="600" placeholder="Nuevo tema (varios: separalos con ;)" autocomplete="off"><button class="add" data-act="ptmadd" aria-label="Agregar tema">+</button></div>
   ${tm.length ? `<p class="hint">${STG.map((g) => `<b style="color:${DT[g.k].c}">${g.l}</b> ${g.n.toLowerCase()}`).join(" · ")}. Se marcan solas al tachar las tareas de cada tema, o tocalas vos.</p>` : ""}</section>`;
@@ -1219,7 +1226,7 @@ function printPlan(pid) {
     <table class="pdt"><thead><tr><th>Materia</th><th>Qué rindo</th><th>Fecha</th><th>Faltan</th></tr></thead><tbody>${P.map((q) => { const ex = examOf(q.id), d = ex ? dias(ex.e.f) : null; return `<tr><td><span class="pdab" style="background:${pcol(q)}">${esc(q.ab)}</span> ${esc(q.n)}</td><td>${esc(q.k)}</td><td>${ex ? esc(fdate(ex.e.f)) : "–"}</td><td>${ex && d >= 0 ? d + (d === 1 ? " día" : " días") : "–"}</td></tr>`; }).join("")}</tbody></table>`;
   const legend = `<h2>Qué significa cada color</h2><div class="pdleg">${DTK.filter((k) => used.has(k)).map((k) => `<div><i style="background:${DT[k].c}"></i><span><b>${DT[k].n}</b>${cnt[k] ? ` (${cnt[k]} día${cnt[k] > 1 ? "s" : ""})` : ""}: ${DT[k].d}</span></div>`).join("")}</div>
     ${p ? "" : `<p class="pdnote">En cada día figuran las iniciales de la materia (con su color al costado) y el tipo de día.</p>`}`;
-  const tm = p && (p.tm || []).length ? `<h2>Temario</h2><table class="pdt"><thead><tr><th>Tema</th>${STG.map((g) => `<th class="c">${g.n}</th>`).join("")}</tr></thead><tbody>${p.tm.map((t) => `<tr><td>${esc(t.x)}</td>${STG.map((g, j) => `<td class="c">${(t.b || 0) & (1 << j) ? "✓" : ""}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "";
+  const tm = p && (p.tm || []).length ? `<h2>Temario</h2><table class="pdt"><thead><tr><th>Tema</th><th>Días</th>${STG.map((g) => `<th class="c">${g.n}</th>`).join("")}</tr></thead><tbody>${p.tm.map((t) => `<tr><td>${esc(t.x)}</td><td class="pdtd">${(topicDays(p.id)[t.i] || []).map((d) => `<span style="background:${DT[d.k].c};color:${dtx(d.k)}">${DT[d.k].s} ${esc(fcorta(d.f))}</span>`).join(" ") || "–"}</td>${STG.map((g, j) => `<td class="c">${(t.b || 0) & (1 << j) ? "✓" : ""}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "";
   const detail = Object.keys(byD).sort().map((f) => {
     const items = byD[f].filter((x) => !p || x.e.p === p.id || x.e.k === "de");
     return `<div class="pdday"><div class="pddh"><b>${esc(flarga(f))}</b>${f === h ? " <em>(hoy)</em>" : ""}</div>${items.map((x) => {
