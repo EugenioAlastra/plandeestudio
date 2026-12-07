@@ -22,6 +22,15 @@ Próximos: agenda de parciales, finales, recuperatorios y entregas, con cuenta r
 (tareas con fecha, que la app puede repartir sola hasta el examen) y archivo .ics para sumarlo al calendario del celular.
 En Inicio se ve un resumen compacto; tocándolo se abre la agenda completa.
 
+Planificador (pestaña Próximos → Planificador): cada materia a preparar (final, parcial, recuperatorio…) tiene sus
+iniciales y su color, y un calendario donde se pintan los días por tipo (estudio, práctica, trabajo práctico, repaso,
+autoevaluación, examen, descanso) tocando o arrastrando, o por rango. Cada día pintado tiene su checklist de tareas y notas.
+"Armar calendario" pinta solo los días entre el inicio y el examen; "Repartir temario" convierte el temario en tareas
+de cada día. Muestra cuenta regresiva, días que quedan de cada tipo, preparación por etapas del temario
+(estudiado, practicado, repasado, autoevaluado), nivel y XP por materia, racha de días y tareas atrasadas.
+Vista general con todas las materias en un mismo calendario (iniciales sobre el color del tipo de día) y vista de cada materia.
+Lógica en `src/planner.js`; se sincroniza en `pp` (materias) y `pd` (días) del documento del usuario.
+
 Compartir: imágenes de avance, materia aprobada, logros y lo que falta (historia 9:16, cuadrada 1:1 y horizontal 16:9),
 sin marcas ni enlaces.
 

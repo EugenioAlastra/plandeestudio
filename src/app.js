@@ -6,6 +6,7 @@ import {
 } from "@netlify/identity";
 import { pdfLines, parseHistoria, resumir, normName } from "./historia.js";
 import { drawCard, FORMATOS } from "./share.js";
+import { DT, DTK, PCOL, PKINDS, STG, initials, autoPaint, countK, distribute, xpOf, level, streak } from "./planner.js";
 
 /* ---------- utilidades ---------- */
 const $ = (s) => document.querySelector(s);
@@ -33,6 +34,12 @@ const ico = {
   left: '<path d="m15 6-6 6 6 6"/>',
   up: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 14.5l3-3 3 3"/>',
   dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  fire: '<path d="M12 3c1 3.5 5 5.4 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2.2-4.8.3 1.6 1.1 2.6 2.3 3C11 9 11 6 12 3Z"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  erase: '<path d="m7 20-4-4L14 5l6 6-9 9Z"/><path d="M7 20h13M9.5 9.5l5 5"/>',
+  brush: '<path d="M19 3.5a2 2 0 0 1 2.8 2.8L12.5 15.6 9.4 12.5Z"/><path d="M8.6 13.4c-2.6 0-4.1 1.8-4.1 4S3 21 3 21s4 .3 6.2-1.6c1.7-1.5 1.9-3.9-.6-6Z"/>',
+  wand: '<path d="m4 20 11-11 2 2L6 22Z"/><path d="M15 3v3M20.5 8.5h-3M18.8 4.7l-2 2M10 4.5l.8 1.6M20 14l-1.6-.6"/>',
+  list: '<path d="M10 6h11M10 12h11M10 18h11"/><path d="m3 6 1.5 1.5L7.5 4.5M3 12l1.5 1.5 3-3M3 18l1.5 1.5 3-3"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
 };
 const I = (n, s = 24, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ico[n]}</svg>`;
@@ -57,8 +64,12 @@ const slotRule = (i) => {
   return m ? `No tiene correlativas propias: para cursarla tenés que tener aprobado todo el ${m.name.toLowerCase()} (Res. 404/2023-CD, Art. 3).` : "";
 };
 let USER = null;
-let DOC = { items: {}, perfil: {}, ev: {} };
-let PENDING = { items: {}, perfil: null, ev: {} };
+// Colecciones con id propio que se sincronizan entrada por entrada: agenda (ev), materias del planificador (pp) y días pintados (pd).
+const COLLS = ["ev", "pp", "pd"];
+const emptyDoc = () => ({ items: {}, perfil: {}, ev: {}, pp: {}, pd: {} });
+const emptyPend = () => ({ items: {}, perfil: null, ev: {}, pp: {}, pd: {} });
+let DOC = emptyDoc();
+let PENDING = emptyPend();
 let view = "inicio";
 const F = { s: "all", q: "" }, OQ = { q: "", t: "all" };
 const AUTH = { mode: "login", err: "", msg: "" };
@@ -68,19 +79,22 @@ const standalone = () => matchMedia("(display-mode: standalone)").matches || nav
 
 const lsKey = () => "miplan:" + USER.id;
 function loadLocal() {
-  DOC = { items: {}, perfil: {}, ev: {} }; PENDING = { items: {}, perfil: null, ev: {} };
+  DOC = emptyDoc(); PENDING = emptyPend();
   try {
     const o = JSON.parse(localStorage.getItem(lsKey()));
     if (o && o.doc) { DOC = o.doc; PENDING = o.pending || PENDING; }
   } catch { /* sin almacenamiento local */ }
-  DOC.ev = DOC.ev || {}; PENDING.ev = PENDING.ev || {};
+  for (const c of COLLS) { DOC[c] = DOC[c] || {}; PENDING[c] = PENDING[c] || {}; }
 }
 function saveLocal() { try { localStorage.setItem(lsKey(), JSON.stringify({ doc: DOC, pending: PENDING })); } catch { /* lleno o bloqueado */ } }
-const hasPending = () => Object.keys(PENDING.items).length > 0 || Object.keys(PENDING.ev).length > 0 || !!PENDING.perfil;
+const hasPending = () => Object.keys(PENDING.items).length > 0 || COLLS.some((c) => Object.keys(PENDING[c]).length > 0) || !!PENDING.perfil;
 function applyPending() {
-  DOC.items = DOC.items || {}; DOC.perfil = DOC.perfil || {}; DOC.ev = DOC.ev || {};
+  DOC.items = DOC.items || {}; DOC.perfil = DOC.perfil || {};
   for (const [c, e] of Object.entries(PENDING.items)) { const cur = DOC.items[c]; if (!cur || e.t >= cur.t) DOC.items[c] = e; }
-  for (const [id, e] of Object.entries(PENDING.ev)) { const cur = DOC.ev[id]; if (!cur || e.t >= cur.t) DOC.ev[id] = e; }
+  for (const k of COLLS) {
+    DOC[k] = DOC[k] || {};
+    for (const [id, e] of Object.entries(PENDING[k])) { const cur = DOC[k][id]; if (!cur || e.t >= cur.t) DOC[k][id] = e; }
+  }
   if (PENDING.perfil && PENDING.perfil.t >= (DOC.perfil.t || 0)) DOC.perfil = { ...PENDING.perfil, plan: DOC.perfil.plan || PENDING.perfil.plan };
   else if (PENDING.perfil && !DOC.perfil.plan && PENDING.perfil.plan) DOC.perfil = { ...DOC.perfil, plan: PENDING.perfil.plan };
 }
@@ -158,11 +172,12 @@ async function flush() {
   if (!navigator.onLine) { setSync("off"); return; }
   flushing = true; setSync("sync");
   let ok = false;
-  const sent = { items: { ...PENDING.items }, ev: { ...PENDING.ev }, perfil: PENDING.perfil };
+  const sent = { items: { ...PENDING.items }, perfil: PENDING.perfil };
+  for (const k of COLLS) sent[k] = { ...PENDING[k] };
   try {
     const d = await api("POST", sent);
     for (const [c, e] of Object.entries(sent.items)) if (PENDING.items[c] === e) delete PENDING.items[c];
-    for (const [id, e] of Object.entries(sent.ev)) if (PENDING.ev[id] === e) delete PENDING.ev[id];
+    for (const k of COLLS) for (const [id, e] of Object.entries(sent[k])) if (PENDING[k][id] === e) delete PENDING[k][id];
     if (PENDING.perfil === sent.perfil) PENDING.perfil = null;
     DOC = d; applyPending(); saveLocal();
     setSync(hasPending() ? "pend" : "ok");
@@ -205,6 +220,14 @@ function setEv(id, entry, msg, undoable = true) {
   const e = { ...entry, t: Date.now() };
   DOC.ev[id] = e; PENDING.ev[id] = e;
   saveLocal(); render(true); if (msg) toast(msg, undoable); flush();
+}
+// Cambios en varias entradas de las colecciones a la vez (un solo "Deshacer"). list: [[colección, id, entrada]]
+function setColl(list, msg, undoable = true) {
+  const now = Date.now();
+  LAST = undoable ? { coll: list.map(([c, id]) => [c, id, DOC[c][id] || null]) } : null;
+  for (const [c, id, entry] of list) { const e = { ...entry, t: now }; DOC[c][id] = e; PENDING[c][id] = e; }
+  saveLocal(); render(true); if (msg) toast(msg, undoable); flush();
+  if (DY && ov.classList.contains("open")) drawDay();
 }
 // Las fechas de examen que antes se guardaban dentro de cada materia pasan a la agenda (una sola vez:
 // el id es fijo, así que si el estudiante la borra no vuelve a aparecer).
@@ -483,7 +506,7 @@ function vInicio() {
   <div class="o3">${panel}</div>
   <div class="o6">${puedes}</div>
   </div><div class="dcol cb">
-  <div class="o4">${agWidget()}</div>
+  <div class="o4">${agWidget()}${plWidget()}</div>
   ${alerts.length ? `<div class="o5">${alerts.map((a) => `<button class="card alert" data-act="go" data-v="ingles">${I("warn", 22, 2)}<span>${a} <small>${esc(PLAN.ordCorta)}</small></span></button>`).join("")}</div>` : ""}
   <div class="o7 acc"><button class="btn wide" data-act="pick">Registrar nota ${I("arr", 22, 2)}</button>
     <div class="qa">${k.aprob ? `<a class="card" href="#compartir">${I("share", 20, 2)}<span>Compartir mi avance</span></a>` : ""}<a class="card" href="#estadisticas">${I("gear", 20, 2)}<span>Estadísticas</span></a><button class="card" data-act="evnew">${I("cal", 20, 2)}<span>Agendar fecha</span></button><a class="card" href="#importar">${I("up", 20, 2)}<span>Importar historia</span></a></div></div>
@@ -508,6 +531,7 @@ function weekStrip(L) {
 // Inicio: lo próximo en poco espacio. Tocándolo se abre la agenda completa.
 function agWidget() {
   const L = evUpcoming(), td = todayTasks().filter((t) => !t.ok);
+  if (!L.length && projs().length) return "";
   if (!L.length) return `<button class="card agw0" data-act="evnew">${I("cal", 22, 1.8)}<span><b>Agendá parciales, finales y entregas</b>Y armá un plan para llegar bien</span><span class="add">+</span></button>`;
   const [a, ...rest] = L;
   return `<div class="sec"><h2>Próximos</h2><button data-act="evnew">+ Agregar</button></div>
@@ -521,13 +545,12 @@ function agWidget() {
 }
 const tkRow = (t, evId, sub) => `<button class="tk${t.ok ? " ok" : ""}" data-act="tktog" data-e="${esc(evId)}" data-i="${esc(t.i)}" aria-pressed="${!!t.ok}"><span class="bx">${I("check", 14, 2.6).replace(/<circle[^>]*>/, "")}</span><span class="nm">${esc(t.x)}<small>${sub}</small></span></button>`;
 const evRow = (x) => `<button class="evr${x.e.ok || x.d < 0 ? " past" : ""}" data-act="evopen" data-e="${esc(x.id)}">${x.d >= 0 && !x.e.ok ? cdBox(x.d) : `<span class="cd">${x.e.ok ? I("check", 20, 2) : `<b>${esc(fcorta(x.e.f).split(" ")[0])}</b><small>${esc(fcorta(x.e.f).split(" ").slice(1).join(" "))}</small>`}</span>`}<span class="nm">${esc(evMat(x.e))}<small>${ktag(x.e.k)} ${x.e.n ? esc(x.e.n) + " · " : ""}${esc(cuando(x.e))}</small>${pbar(x.e)}</span>${I("chev", 16, 2)}</button>`;
-function vAgenda() {
+function vFechas() {
   const up = evUpcoming(), td = todayTasks();
   const past = evAll().filter((x) => x.d < 0 || x.e.ok).sort((a, b) => byWhen(b, a)).slice(0, 40);
   const groups = [["Esta semana", (d) => d <= 6], ["Próximas semanas", (d) => d > 6 && d <= 30], ["Más adelante", (d) => d > 30]]
     .map(([t, fn]) => [t, up.filter((x) => fn(x.d))]).filter(([, l]) => l.length);
-  return `<div class="ttlrow"><h1 class="ttl">Próximos</h1><button class="btn sm" data-act="evnew">+ Agregar</button></div>
-  <p class="lead">Parciales, finales y entregas. Tocá uno para ver el detalle, armar tu plan de estudio o sumarlo al calendario del celular.</p>
+  return `<p class="lead">Parciales, finales y entregas. Tocá uno para ver el detalle, armar tu plan de estudio o sumarlo al calendario del celular.</p>
   ${td.length ? `<div class="sec"><h2>Para hoy</h2><small class="mute">${td.filter((t) => t.ok).length} de ${td.length} hechas</small></div><section class="card tks">${td.map((t) => tkRow(t, t.ev, `${esc(evMat(t.e))} · ${esc(t.e.k)} ${esc(fcorta(t.e.f))}${t.late ? ' · <span class="late">atrasada</span>' : ""}`)).join("")}</section>` : ""}
   ${groups.map(([t, l]) => `<div class="sec"><h2>${t}</h2></div><section class="card evs">${l.map(evRow).join("")}</section>`).join("")}
   ${!up.length ? `<section class="card agempty">${I("cal", 34, 1.5)}<b>No tenés nada agendado</b><span>Cargá tus parciales, finales, recuperatorios y entregas de TP. Te mostramos cuántos días faltan y te ayudamos a repartir el estudio.</span><button class="btn" data-act="evnew">Agendar la primera fecha</button></section>` : ""}
@@ -613,6 +636,475 @@ function toggleTask(evId, ti) {
   const ts = (e.ts || []).map((t) => (t.i === ti ? { ...t, ok: !t.ok } : t));
   const t = ts.find((x) => x.i === ti);
   setEv(evId, { ...e, ts }, t && t.ok ? "¡Bien! Tarea hecha" : "", !!(t && t.ok));
+}
+
+/* ---------- planificador: calendario pintado por tipo de día, tareas y niveles por materia ---------- */
+const PL = { p: "all", bp: "", tab: "plan", m: "", brush: null };
+try { Object.assign(PL, JSON.parse(localStorage.getItem("miplan:pl") || "{}"), { brush: null, m: "" }); } catch { /* sin almacenamiento */ }
+const savePL = () => { try { localStorage.setItem("miplan:pl", JSON.stringify({ p: PL.p, bp: PL.bp, tab: PL.tab })); } catch { /* sin almacenamiento */ } };
+let DY = null, PE = null, AU = null, RG = null, DRAG = null;
+const MES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const CK = I("check", 14, 2.6).replace(/<circle[^>]*>/, "");
+const tid = () => (Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 8)).slice(0, 10);
+const projOf = (pid) => (pid && DOC.pp && DOC.pp[pid] && !DOC.pp[pid].del ? { id: pid, ...DOC.pp[pid] } : null);
+const projs = () => Object.entries(DOC.pp || {}).filter(([, p]) => p && !p.del).map(([id, p]) => ({ id, ...p })).sort((a, b) => (a.cr || a.t) - (b.cr || b.t));
+const pdAll = () => Object.entries(DOC.pd || {}).filter(([, e]) => e && !e.del && e.f && DT[e.k] && (!e.p || projOf(e.p))).map(([id, e]) => ({ id, e }));
+const pdOf = (pid) => pdAll().filter((x) => (x.e.p || "") === pid);
+const dayId = (pid, f) => "d-" + (pid || "g") + "-" + f.replace(/-/g, "");
+const pcol = (p) => (p ? PCOL[p.col || 0] : "#c9ccd1");
+const pAb = (p) => (p ? p.ab : "Gral");
+const pNm = (p) => (p ? p.n : "General");
+const kl = (p) => (p.k === "Otro" ? "examen" : p.k.toLowerCase());
+const hoyS = () => iso(today0());
+const flarga = (f) => { const s = parseD(f).toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" }); return s[0].toUpperCase() + s.slice(1); };
+const rel = (f) => { const d = dias(f); return d === 0 ? "Hoy" : d === 1 ? "Mañana" : d === -1 ? "Ayer" : d > 0 ? `En ${d} días` : `Hace ${-d} días`; };
+const pOrder = () => { const m = new Map(projs().map((p, i) => [p.id, i])); return (x) => (x.e.p ? (m.get(x.e.p) ?? 98) + 1 : 0); };
+const pbadge = (p, cls = "") => `<span class="pab${cls}" style="--pc:${pcol(p)}">${esc(pAb(p))}</span>`;
+const dpill = (k, txt) => `<span class="dpill" style="--c:${DT[k].c}">${txt || DT[k].n}</span>`;
+const nmOf = (i) => (stOf(i.c).on && i.kind === "sl" ? stOf(i.c).on : i.n);
+const tkDates = () => { const out = []; for (const x of pdAll()) for (const t of x.e.ts || []) if (t.ok && t.dn) out.push(t.dn); return out; };
+function examOf(pid) {
+  const L = pdOf(pid).filter((x) => x.e.k === "ex").sort((a, b) => a.e.f.localeCompare(b.e.f)), h = hoyS();
+  return L.find((x) => x.e.f >= h) || L[L.length - 1] || null;
+}
+function pStats(p) {
+  const h = hoyS(), days = pdOf(p.id), ex = examOf(p.id), lim = ex && ex.e.f >= h ? ex.e.f : "9999";
+  const tot = {}, rem = {};
+  let td = 0, tt = 0, sb = 0;
+  for (const x of days) {
+    tot[x.e.k] = (tot[x.e.k] || 0) + 1;
+    if (x.e.f >= h && x.e.f <= lim) rem[x.e.k] = (rem[x.e.k] || 0) + 1;
+    for (const t of x.e.ts || []) { tt++; if (t.ok) td++; }
+  }
+  const tm = p.tm || [];
+  for (const t of tm) for (let j = 0; j < 4; j++) if ((t.b || 0) & (1 << j)) sb++;
+  return { days, ex, tot, rem, td, tt, sb, tm, lv: level(xpOf(p, days, h)), prep: tm.length ? sb / (tm.length * 4) : tt ? td / tt : 0 };
+}
+// A quién se le pinta: en una materia, a ella; en la vista general, a la elegida en "Pintar para".
+function brushTarget() {
+  if (PL.p !== "all" && projOf(PL.p)) return PL.p;
+  if (PL.bp === "g") return "";
+  if (projOf(PL.bp)) return PL.bp;
+  const P = projs();
+  return P.length ? P[0].id : "";
+}
+
+function vAgenda() {
+  const n = evUpcoming().length, P = projs();
+  const tabs = [["plan", "Planificador", P.length ? `${P.length} materia${P.length > 1 ? "s" : ""}` : "Calendario"], ["fechas", "Fechas", n ? `${n} próxima${n > 1 ? "s" : ""}` : "Agenda"]];
+  return `<div class="ttlrow"><h1 class="ttl">Próximos</h1>${PL.tab === "fechas" ? `<button class="btn sm" data-act="evnew">+ Agregar</button>` : `<button class="btn sm" data-act="pnew">+ Materia</button>`}</div>
+  <div class="ctabs two" role="tablist">${tabs.map(([v, l, s]) => `<a href="#agenda" data-act="agtab" data-t="${v}" role="tab" class="${PL.tab === v ? "on" : ""}"${PL.tab === v ? ' aria-selected="true"' : ""}><b>${l}</b><small>${s}</small></a>`).join("")}</div>
+  ${PL.tab === "fechas" ? `<div class="narrow">${vFechas()}</div>` : vPlanner()}`;
+}
+function vPlanner() {
+  const P = projs();
+  if (PL.p !== "all" && !projOf(PL.p)) PL.p = "all";
+  const pr = projOf(PL.p);
+  const chips = `<div class="pchips">${[`<button class="pch${pr ? "" : " on"}" data-act="psel" data-p="all">${I("cal", 16, 2)} Todas</button>`]
+    .concat(P.map((p) => `<button class="pch${pr && pr.id === p.id ? " on" : ""}" data-act="psel" data-p="${p.id}">${pbadge(p, " sm")}${esc(p.n)}</button>`)).join("")}<button class="pch add" data-act="pnew">+ Nueva</button></div>`;
+  return chips + (pr ? vProj(pr) : vAll(P));
+}
+function vAll(P) {
+  const intro = `<section class="card pintro">${I("brush", 30, 1.6)}<b>Planificá tus exámenes a tu manera</b>
+    <ol><li><b>Creá la materia</b> que vas a preparar, con la fecha del examen.</li><li><b>Pintá los días</b> del calendario: estudio, práctica, repaso, autoevaluación, descanso…</li><li><b>Cargá el temario</b> y la app reparte las tareas en cada día. Tachalas y subí de nivel.</li></ol>
+    <button class="btn" data-act="pnew">Crear mi primera planificación</button></section>`;
+  return `<div class="plg"><div class="a-hoy">${P.length ? hoyCard(null) : intro}</div>
+  ${P.length ? `<div class="a-cards"><div class="sec"><h2>Tus materias</h2><small class="mute">tocá una para entrar</small></div><div class="pcards">${P.map(projCard).join("")}</div></div>` : ""}
+  <div class="a-cal">${calCard(null)}</div><div class="a-next">${nextDays(null)}</div></div>`;
+}
+function projCard(p) {
+  const s = pStats(p), ex = s.ex, d = ex ? dias(ex.e.f) : null;
+  return `<button class="card pcard" data-act="psel" data-p="${p.id}" style="--pc:${pcol(p)}">${pbadge(p)}
+  <span class="pci"><b>${esc(p.n)}</b><small>${esc(p.k)}${ex ? " · " + esc(fdate(ex.e.f)) : " · sin fecha de examen"}</small>
+  <span class="plvl">Nivel ${s.lv.l} · ${esc(s.lv.n)} · ${Math.round(s.prep * 100)}% preparado</span>${bar(s.prep)}
+  <span class="pmini">${["es", "pr", "tp", "re", "ev"].filter((k) => s.rem[k]).map((k) => `<i style="--c:${DT[k].c}">${s.rem[k]} ${DT[k].s.toLowerCase()}</i>`).join("") || "<i>Sin días pintados por delante</i>"}</span></span>
+  ${ex && d >= 0 ? cdBox(d, true) : ""}</button>`;
+}
+const ptk = (id, t, sub) => `<button class="tk${t.ok ? " ok" : ""}" data-act="pdtk" data-id="${esc(id)}" data-i="${esc(t.i)}" aria-pressed="${!!t.ok}"><span class="bx">${CK}</span><span class="nm">${esc(t.x)}${sub ? `<small>${sub}</small>` : ""}</span></button>`;
+// Checklist de hoy (y lo atrasado de las últimas dos semanas). pid null = todas las materias.
+function hoyCard(pid) {
+  const h = hoyS(), lim = iso(addD(today0(), -14)), o = pOrder(), showP = pid == null;
+  const L = pdAll().filter((x) => pid == null || (x.e.p || "") === pid);
+  const today = L.filter((x) => x.e.f === h).sort((a, b) => o(a) - o(b));
+  const late = [];
+  for (const x of L) if (x.e.f < h && x.e.f >= lim) for (const t of x.e.ts || []) if (!t.ok) late.push({ x, t });
+  late.sort((a, b) => a.x.e.f.localeCompare(b.x.e.f));
+  const r = streak(tkDates(), today0());
+  let ok = 0, tot = 0;
+  for (const x of today) for (const t of x.e.ts || []) { tot++; if (t.ok) ok++; }
+  const blocks = today.map((x) => {
+    const p = projOf(x.e.p), ts = x.e.ts || [];
+    return `<div class="phd"><button class="phdh" data-act="pday" data-day="${h}">${showP ? pbadge(p, " sm") : ""}${dpill(x.e.k)}<span class="phn">${showP ? esc(pNm(p)) : ""}</span>${I("chev", 14, 2)}</button>
+    ${ts.length ? ts.map((t) => ptk(x.id, t, "")).join("") : x.e.k === "de" ? `<p class="hint">Día de descanso: recargá energía.</p>` : `<button class="phadd" data-act="pday" data-day="${h}">+ Agregar tareas para hoy</button>`}</div>`;
+  }).join("");
+  return `<section class="card phoy"><div class="phh"><b>Hoy</b><small>${esc(flarga(h))}</small>${r ? `<span class="streak" title="Días seguidos con tareas hechas">${I("fire", 14, 2)} ${r} día${r > 1 ? "s" : ""}</span>` : ""}${tot ? `<span class="mute">${ok}/${tot}</span>` : ""}</div>
+  ${blocks || `<p class="phempty">Hoy no tenés nada planificado${showP ? "" : " para esta materia"}. <button class="lnk2" data-act="pday" data-day="${h}">Planificar hoy</button></p>`}
+  ${late.length ? `<div class="phlate"><div class="phh sm"><b class="late">Atrasadas (${late.length})</b><button class="lnk2" data-act="plate" data-p="${showP ? "all" : esc(pid)}">Pasarlas a hoy</button></div>${late.slice(0, 6).map(({ x, t }) => ptk(x.id, t, `${showP ? esc(pAb(projOf(x.e.p))) + " · " : ""}${esc(fdate(x.e.f))}`)).join("")}${late.length > 6 ? `<p class="hint">Y ${late.length - 6} más</p>` : ""}</div>` : ""}</section>`;
+}
+function calCard(pr) {
+  const h = hoyS();
+  if (!/^\d{4}-\d{2}$/.test(PL.m)) PL.m = h.slice(0, 7);
+  const [y, m] = PL.m.split("-").map(Number), off = (new Date(y, m - 1, 1).getDay() + 6) % 7, nd = new Date(y, m, 0).getDate();
+  const o = pOrder(), byD = {}, evD = {}, cnt = {};
+  for (const x of pdAll()) {
+    if (pr && x.e.p && x.e.p !== pr.id) continue;
+    (byD[x.e.f] ||= []).push(x);
+    if (x.e.f >= h && (!pr || x.e.p === pr.id)) cnt[x.e.k] = (cnt[x.e.k] || 0) + 1;
+  }
+  for (const x of evAll()) if (!pr || (pr.c && x.e.c === pr.c)) (evD[x.e.f] ||= []).push(x.e);
+  const cells = [];
+  for (let i = 0; i < off; i++) cells.push(`<span class="pc emp"></span>`);
+  for (let d = 1; d <= nd; d++) {
+    const f = `${PL.m}-${String(d).padStart(2, "0")}`, L = (byD[f] || []).sort((a, b) => o(a) - o(b));
+    const rest = L.some((x) => !x.e.p && x.e.k === "de"), shown = L.filter((x) => x.e.p || x.e.k !== "de");
+    let cls = "pc", style = "", inner = "";
+    if (pr) {
+      const me = shown.find((x) => x.e.p === pr.id);
+      if (me) {
+        const ts = me.e.ts || [], ok = ts.filter((t) => t.ok).length;
+        cls += " pt"; style = `--c:${DT[me.e.k].c}`;
+        inner = `<small class="pcl">${DT[me.e.k].s}</small>${ts.length ? `<small class="pck${ok === ts.length ? " done" : ""}">${ok === ts.length ? "✓" : ok + "/" + ts.length}</small>` : ""}`;
+      }
+    } else if (shown.length) {
+      cls += " tint"; style = `--c:${DT[shown[0].e.k].c}`;
+      inner = `<span class="pps">${shown.slice(0, 3).map((x) => { const p = projOf(x.e.p), ts = x.e.ts || [], dn = ts.length && ts.every((t) => t.ok); return `<i class="${dn ? "dn" : ""}" style="--c:${DT[x.e.k].c};--pc:${pcol(p)}">${dn ? "✓" : ""}${esc(pAb(p))}</i>`; }).join("")}${shown.length > 3 ? `<i class="more">+${shown.length - 3}</i>` : ""}</span>`;
+    }
+    if (rest) cls += " rest";
+    if (f === h) cls += " hoy"; else if (f < h) cls += " past";
+    const wd = new Date(y, m - 1, d).getDay();
+    if (wd === 0 || wd === 6) cls += " fin";
+    const evs = evD[f] || [];
+    const tip = [flarga(f)].concat(L.map((x) => `${DT[x.e.k].n}${x.e.p || !pr ? " · " + pNm(projOf(x.e.p)) : ""}`), evs.map((e) => `${e.k} de ${evMat(e)}`)).join("\n");
+    cells.push(`<button class="${cls}" data-act="pday" data-day="${f}"${style ? ` style="${style}"` : ""} title="${esc(tip)}"><b>${d}</b>${evs.length ? `<em class="pevd"></em>` : ""}${inner}</button>`);
+  }
+  const tgt = brushTarget(), P = projs();
+  const brushes = `<div class="brushes" role="toolbar" aria-label="Colores para pintar"><button class="br${PL.brush ? "" : " on"}" data-act="pbrush" data-k="">${I("eye", 16, 2)}Ver</button>
+    ${DTK.map((k) => `<button class="br${PL.brush === k ? " on" : ""}" data-act="pbrush" data-k="${k}" style="--c:${DT[k].c}"><i></i>${DT[k].n}${cnt[k] ? `<small title="Días que vienen">${cnt[k]}</small>` : ""}</button>`).join("")}
+    <button class="br${PL.brush === "x" ? " on" : ""}" data-act="pbrush" data-k="x">${I("erase", 16, 2)}Borrar</button></div>`;
+  const forRow = !pr && PL.brush ? `<div class="bfor"><span>Pintar para:</span>${P.map((p) => `<button class="pch sm${tgt === p.id ? " on" : ""}" data-act="pbp" data-p="${p.id}">${pbadge(p, " sm")}${esc(p.n.length > 18 ? p.ab : p.n)}</button>`).join("")}<button class="pch sm${tgt === "" ? " on" : ""}" data-act="pbp" data-p="g">General</button></div>` : "";
+  const hint = PL.brush ? (PL.brush === "x" ? `Tocá o arrastrá sobre los días para despintarlos${pr ? "" : ` de <b>${esc(pNm(projOf(tgt)))}</b>`}.` : `Tocá o arrastrá sobre los días para pintarlos de <b style="color:${DT[PL.brush].c}">${DT[PL.brush].n.toLowerCase()}</b>${pr ? "" : ` para <b>${esc(pNm(projOf(tgt)))}</b>`}. Tocá un día ya pintado para despintarlo. Elegí <b>Ver</b> para cargar tareas.`)
+    : "Elegí un color y pintá los días (podés arrastrar). Tocá un día para ver y cargar sus tareas.";
+  return `<section class="card pcal">
+  <div class="pcalh"><button class="pnav" data-act="pmon" data-d="-1" aria-label="Mes anterior">${I("left", 18, 2)}</button><b>${MES[m - 1]} ${y}</b><button class="pnav" data-act="pmon" data-d="1" aria-label="Mes siguiente">${I("chev", 18, 2)}</button>
+  <span class="sp"></span>${PL.m !== h.slice(0, 7) ? `<button class="hoyb" data-act="pmon" data-d="0">Hoy</button>` : ""}<button class="hoyb" data-act="prange">${I("brush", 14, 2)} Rango</button></div>
+  ${brushes}${forRow}<p class="phint">${hint}</p>
+  <div class="pwk">${"LMMJVSD".split("").map((c) => `<span>${c}</span>`).join("")}</div>
+  <div class="pgrid${PL.brush ? " paint" : ""}">${cells.join("")}</div></section>`;
+}
+function nextDays(pid) {
+  const h = hoyS(), o = pOrder(), by = {};
+  for (const x of pdAll()) if (x.e.f > h && (pid == null || (x.e.p || "") === pid)) (by[x.e.f] ||= []).push(x);
+  const ds = Object.keys(by).sort().slice(0, 7);
+  if (!ds.length) return "";
+  return `<div class="sec"><h2>Lo que viene</h2></div><section class="card pnext">${ds.map((f) => `<button class="pnd" data-act="pday" data-day="${f}"><span class="pndd"><b>${parseD(f).getDate()}</b><small>${esc(parseD(f).toLocaleDateString("es-AR", { weekday: "short" }).replace(".", ""))}</small></span><span class="pndl">${by[f].sort((a, b) => o(a) - o(b)).map((x) => { const p = projOf(x.e.p), ts = x.e.ts || []; return `<span>${pid == null ? pbadge(p, " sm") : ""}${dpill(x.e.k)}${ts.length ? `<small>${ts.length} tarea${ts.length > 1 ? "s" : ""}</small>` : ""}</span>`; }).join("")}</span><small class="mute">${esc(rel(f))}</small></button>`).join("")}</section>`;
+}
+function vProj(p) {
+  const s = pStats(p), ex = s.ex, d = ex ? dias(ex.e.f) : null, h = hoyS();
+  const tday = s.days.find((x) => x.e.f === h);
+  const cd = !ex ? `<button class="bigcd none" data-act="pauto"><b>?</b><span>Sin fecha de examen</span><small>Pintá el día del examen o armá el calendario</small></button>`
+    : d < 0 ? `<div class="bigcd"><b>${I("check", 40, 2)}</b><span>El ${esc(kl(p))} fue el ${esc(fdate(ex.e.f))}</span></div>`
+      : `<div class="bigcd${d <= 3 ? " hot" : ""}"><b data-count="${d}">${d}</b><span>${d === 0 ? `¡Hoy es el ${esc(kl(p))}!` : `día${d === 1 ? "" : "s"} para el ${esc(kl(p))}`}</span><small>${esc(flarga(ex.e.f))}</small></div>`;
+  const lv = s.lv;
+  const tiles = ["es", "pr", "tp", "re", "ev", "de"].map((k) => `<div class="ptile" style="--c:${DT[k].c}"><b>${s.rem[k] || 0}</b><span>${DT[k].n}</span><small>${s.tot[k] ? `de ${s.tot[k]} en total` : "sin pintar"}</small></div>`).join("");
+  const hero = `<section class="card phero" style="--pc:${pcol(p)}"><div class="phtop">${pbadge(p, " lg")}<div class="pht"><h2>${esc(p.n)}</h2><small>${esc(p.k)}${tday ? ` · Hoy toca: <b style="color:${DT[tday.e.k].c}">${DT[tday.e.k].n.toLowerCase()}</b>` : " · Hoy: libre"}</small></div></div>
+  <div class="phgrid">${cd}<div class="phr">
+    <div class="plv"><span class="lvb"><small>Nivel</small><b>${lv.l}</b></span><span class="lvt"><b>${esc(lv.n)}</b>${bar(lv.p)}<small>${lv.next ? `${lv.xp} XP · faltan ${lv.next} para el nivel ${lv.l + 1}` : `${lv.xp} XP · ¡nivel máximo!`}</small></span></div>
+    <div class="pprog"><div class="pph"><span>Preparación</span><b>${Math.round(s.prep * 100)}%</b></div>${bar(s.prep)}<small>${s.tm.length ? `${s.sb} de ${s.tm.length * 4} etapas del temario` : "Cargá el temario para medirla mejor"}</small></div>
+    <div class="pprog"><div class="pph"><span>Tareas hechas</span><b>${s.td}/${s.tt}</b></div>${bar(s.tt ? s.td / s.tt : 0)}</div></div></div>
+  <div class="ptl">Días que te quedan${ex && d >= 0 ? " hasta el " + esc(kl(p)) : ""}</div><div class="ptiles">${tiles}</div>
+  <div class="pacts"><button class="btn sm" data-act="pauto">${I("wand", 16, 2)} Armar calendario</button><button class="btn sm ghost" data-act="pdist">${I("list", 16, 2)} Repartir temario</button><button class="btn sm ghost" data-act="prange">${I("brush", 16, 2)} Pintar rango</button><button class="btn sm ghost" data-act="pedit" data-p="${p.id}">${I("gear", 16, 2)} Editar</button></div></section>`;
+  return `${hero}<div class="plg"><div class="a-hoy">${hoyCard(p.id)}</div><div class="a-cal">${calCard(p)}</div><div class="a-cards">${temario(p)}</div><div class="a-next">${nextDays(p.id)}</div></div>`;
+}
+function temario(p) {
+  const tm = p.tm || [];
+  return `<div class="sec"><h2>Temario</h2><small class="mute">${tm.length ? `${tm.length} tema${tm.length > 1 ? "s" : ""}` : ""}</small></div><section class="card ptm">
+  ${tm.length ? tm.map((t) => `<div class="tmr"><span class="nm">${esc(t.x)}</span><span class="stg">${STG.map((g, j) => { const on = !!((t.b || 0) & (1 << j)); return `<button class="sg${on ? " on" : ""}" style="--c:${DT[g.k].c}" data-act="ptmb" data-t="${esc(t.i)}" data-j="${j}" title="${g.n}" aria-label="${g.n}: ${esc(t.x)}" aria-pressed="${on}">${g.l}</button>`; }).join("")}</span><button class="x sm" data-act="ptmdel" data-t="${esc(t.i)}" aria-label="Quitar tema">×</button></div>`).join("")
+    : `<p class="hint">Cargá las unidades o temas que entran. Después tocá <b>Repartir temario</b> y la app arma las tareas de cada día pintado.</p>`}
+  <div class="tmadd"><input class="inp" id="tmx" maxlength="600" placeholder="Nuevo tema (varios: separalos con ;)" autocomplete="off"><button class="add" data-act="ptmadd" aria-label="Agregar tema">+</button></div>
+  ${tm.length ? `<p class="hint">${STG.map((g) => `<b style="color:${DT[g.k].c}">${g.l}</b> ${g.n.toLowerCase()}`).join(" · ")}. Se marcan solas al tachar las tareas de cada tema, o tocalas vos.</p>` : ""}</section>`;
+}
+// Inicio: resumen del planificador.
+function plWidget() {
+  const P = projs();
+  if (!P.length) return "";
+  const h = hoyS(), o = pOrder();
+  const td = pdAll().filter((x) => x.e.f === h).sort((a, b) => o(a) - o(b));
+  const nx = P.map((p) => ({ p, ex: examOf(p.id) })).filter((x) => x.ex && x.ex.e.f >= h).sort((a, b) => a.ex.e.f.localeCompare(b.ex.e.f))[0];
+  let ok = 0, tot = 0;
+  for (const x of td) for (const t of x.e.ts || []) { tot++; if (t.ok) ok++; }
+  const r = streak(tkDates(), today0());
+  return `<div class="sec"><h2>Planificador</h2>${r ? `<span class="streak">${I("fire", 14, 2)} ${r} día${r > 1 ? "s" : ""}</span>` : ""}</div>
+  <button class="card plw" data-act="goplan">${nx ? `<div class="agn">${cdBox(dias(nx.ex.e.f))}<span class="nm">${esc(nx.p.k)} de ${esc(nx.p.n)}<small>${esc(flarga(nx.ex.e.f))} · Nivel ${pStats(nx.p).lv.l}</small></span></div>` : ""}
+  <div class="plwd"><b>Hoy:</b> ${td.length ? td.map((x) => `<span>${pbadge(projOf(x.e.p), " sm")}${dpill(x.e.k)}</span>`).join("") + (tot ? ` <small class="mute">${ok}/${tot} tareas</small>` : "") : `<span class="mute">nada planificado</span>`}</div>
+  <div class="agft">Abrir planificador ${I("chev", 14, 2)}</div></button>`;
+}
+
+/* acciones del planificador */
+function paintDays(dates, erase) {
+  const pid = brushTarget(), k = PL.brush, list = [];
+  for (const f of dates) {
+    const id = dayId(pid, f), cur = DOC.pd[id], live = cur && !cur.del;
+    if (erase) { if (live) list.push(["pd", id, { del: true }]); }
+    else if (!live || cur.k !== k) list.push(["pd", id, { ...(live ? cur : {}), p: pid, f, k }]);
+  }
+  if (!list.length) return;
+  const n = list.length, p = projOf(pid);
+  setColl(list, erase ? `${n} día${n > 1 ? "s" : ""} despintado${n > 1 ? "s" : ""}` : `${n} día${n > 1 ? "s" : ""} de ${DT[k].n.toLowerCase()} · ${pNm(p)}`);
+}
+const eraseMode = (f) => { const cur = DOC.pd[dayId(brushTarget(), f)]; return PL.brush === "x" || !!(cur && !cur.del && cur.k === PL.brush); };
+function lvToast(pid, before, msg) {
+  const p = projOf(pid);
+  const after = p ? level(xpOf(p, pdOf(pid), hoyS())) : null;
+  toast(after && after.l > before ? `¡Subiste a nivel ${after.l}: ${after.n}!` : msg);
+}
+const lvNow = (pid) => { const p = projOf(pid); return p ? level(xpOf(p, pdOf(pid), hoyS())).l : 0; };
+function pdToggle(id, ti) {
+  const e = DOC.pd[id];
+  if (!e || e.del) return;
+  const pid = e.p || "", p = projOf(pid), h = hoyS(), before = lvNow(pid);
+  const ts = (e.ts || []).map((t) => { if (t.i !== ti) return t; if (t.ok) { const { dn, ...r } = t; return { ...r, ok: false }; } return { ...t, ok: true, dn: h }; });
+  const t = ts.find((x) => x.i === ti);
+  if (!t) return;
+  const list = [["pd", id, { ...e, ts }]];
+  // Al tachar todas las tareas de un tema en una etapa (estudiar, practicar…), esa etapa queda marcada.
+  if (p && t.tp && p.tm) {
+    const all = pdOf(pid).flatMap((x) => (x.id === id ? ts : x.e.ts || [])).filter((x) => x.tp === t.tp && (x.st || 0) === (t.st || 0));
+    const on = all.every((x) => x.ok), bit = 1 << (t.st || 0);
+    const tm = p.tm.map((m) => (m.i === t.tp ? { ...m, b: on ? (m.b || 0) | bit : (m.b || 0) & ~bit } : m));
+    if (JSON.stringify(tm) !== JSON.stringify(p.tm)) list.push(["pp", pid, { ...DOC.pp[pid], tm }]);
+  }
+  setColl(list, "", false);
+  if (t.ok) lvToast(pid, before, p ? "¡Bien! Tarea hecha · +10 XP" : "¡Bien! Tarea hecha");
+}
+function moveLate(sel) {
+  const h = hoyS(), lim = iso(addD(today0(), -14)), ch = new Map();
+  let n = 0;
+  for (const x of pdAll()) {
+    if (x.e.f >= h || x.e.f < lim || (sel !== "all" && (x.e.p || "") !== sel)) continue;
+    const late = (x.e.ts || []).filter((t) => !t.ok);
+    if (!late.length) continue;
+    n += late.length;
+    ch.set(x.id, { ...(ch.get(x.id) || x.e), ts: x.e.ts.filter((t) => t.ok) });
+    const to = dayId(x.e.p, h), cur = ch.get(to) || DOC.pd[to], base = cur && !cur.del ? cur : { p: x.e.p || "", f: h, k: x.e.k };
+    ch.set(to, { ...base, ts: (base.ts || []).concat(late).slice(0, 40) });
+  }
+  if (n) setColl([...ch].map(([id, e]) => ["pd", id, e]), `${n} tarea${n > 1 ? "s" : ""} pasada${n > 1 ? "s" : ""} a hoy`);
+}
+function doDist(pid) {
+  const p = projOf(pid);
+  if (!p) return;
+  if (!(p.tm || []).length) { toast("Primero cargá el temario de la materia"); const i = $("#tmx"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } return; }
+  const days = pdOf(pid);
+  if (!days.some((x) => x.e.f >= hoyS() && x.e.k !== "de")) { toast("Primero pintá los días que vienen (o armá el calendario)"); return; }
+  const ch = distribute(p, days, hoyS(), tid);
+  if (!ch.length) { toast("Las tareas ya estaban repartidas"); return; }
+  setColl(ch.map(([id, e]) => ["pd", id, e]), `Temario repartido en ${ch.length} día${ch.length > 1 ? "s" : ""}`);
+}
+function addTopics(pid, txt) {
+  const p = projOf(pid);
+  if (!p) return;
+  const nuevos = txt.split(/[;\n]+/).map((x) => x.trim()).filter(Boolean).map((x) => ({ i: tid(), x: x.slice(0, 80), b: 0 }));
+  if (!nuevos.length) return false;
+  const tm = (p.tm || []).concat(nuevos).slice(0, 80);
+  setColl([["pp", pid, { ...DOC.pp[pid], tm }]], `${nuevos.length > 1 ? nuevos.length + " temas agregados" : "Tema agregado"}`, false);
+  return true;
+}
+
+/* hoja de un día */
+function openDay(f) { DY = { f, p: PL.p !== "all" ? PL.p : brushTarget() }; drawDay(true); }
+function dayBlock(x) {
+  const p = projOf(x.e.p), ts = x.e.ts || [], id = esc(x.id);
+  return `<div class="dblk" style="--c:${DT[x.e.k].c}">
+  <div class="dbh">${pbadge(p, " sm")}<b>${esc(pNm(p))}</b><button class="x sm" data-act="ddel" data-id="${id}" aria-label="Despintar este día">×</button></div>
+  <div class="kchips dk">${DTK.map((k) => `<button data-act="dk" data-id="${id}" data-k="${k}" class="${x.e.k === k ? "on" : ""}" style="--c:${DT[k].c}"><i class="kdot"></i>${DT[k].n}</button>`).join("")}</div>
+  ${ts.length ? `<div class="tklist">${ts.map((t) => `<div class="tkr${t.ok ? " ok" : ""}"><button class="bx" data-act="pdtk" data-id="${id}" data-i="${esc(t.i)}" aria-pressed="${!!t.ok}" aria-label="${t.ok ? "Desmarcar" : "Marcar como hecha"}">${CK}</button><span class="nm">${esc(t.x)}</span><button class="x sm" data-act="dtkdel" data-id="${id}" data-i="${esc(t.i)}" aria-label="Borrar tarea">×</button></div>`).join("")}</div>` : ""}
+  <div class="tmadd"><input class="inp" data-dtx="${id}" maxlength="120" placeholder="Nueva tarea para este día" autocomplete="off"><button class="add" data-act="dtkadd" data-id="${id}" aria-label="Agregar tarea">+</button></div>
+  <textarea class="inp ta dnote" data-note="${id}" rows="1" maxlength="400" placeholder="Notas (qué llevar, dudas, aula…)">${esc(x.e.nt || "")}</textarea></div>`;
+}
+function drawDay(first) {
+  if (!DY) return;
+  const f = DY.f, o = pOrder(), L = pdAll().filter((x) => x.e.f === f).sort((a, b) => o(a) - o(b));
+  const evs = evAll().filter((x) => x.e.f === f), P = projs(), used = new Set(L.map((x) => x.e.p || ""));
+  const avail = P.filter((p) => !used.has(p.id)).map((p) => [p.id, p.n]).concat(used.has("") ? [] : [["", "General (todas las materias)"]]);
+  if (!avail.some(([id]) => id === DY.p) && avail.length) DY.p = avail[0][0];
+  const st = sh.scrollTop, typed = {};
+  sh.querySelectorAll("[data-dtx]").forEach((i) => { if (i.value) typed[i.dataset.dtx] = i.value; });
+  const fid = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.dtx;
+  openSheet(`<h3>${esc(flarga(f))}</h3><div class="code">${esc(rel(f))}${L.length ? "" : " · sin planificar"}</div>
+  ${L.map(dayBlock).join("")}
+  ${avail.length ? `<div class="dadd"><span class="lbl">${L.length ? "Sumar otra materia a este día" : "¿Qué toca este día?"}</span>${P.length ? `<select class="inp" id="dap" style="margin-bottom:8px">${avail.map(([id, n]) => `<option value="${esc(id)}" ${DY.p === id ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : `<p class="hint">Todavía no creaste materias: lo que pintes va a <b>General</b>. <button class="lnk2" data-act="pnew">Crear una materia</button></p>`}
+    <div class="kchips dk">${DTK.map((k) => `<button data-act="dadd" data-k="${k}" style="--c:${DT[k].c}"><i class="kdot"></i>${DT[k].n}</button>`).join("")}</div></div>` : ""}
+  ${evs.length ? `<span class="lbl">En tu agenda</span>${evs.map((x) => `<button class="evm" data-act="evopen" data-e="${esc(x.id)}">${x.d >= 0 ? cdBox(x.d, true) : ""}<span>${esc(evTitle(x.e))}<small>${esc(evMat(x.e))}</small></span>${I("chev", 16, 2)}</button>`).join("")}` : ""}
+  <button class="btn full" data-act="close" style="margin-top:16px">Listo</button>`);
+  for (const [k, v] of Object.entries(typed)) { const i = sh.querySelector(`[data-dtx="${k}"]`); if (i) i.value = v; }
+  if (!first) { sh.scrollTop = st; if (fid) { const i = sh.querySelector(`[data-dtx="${fid}"]`); if (i) i.focus(); } }
+}
+function dayAddTask(id) {
+  const inp = sh.querySelector(`[data-dtx="${id}"]`), x = inp ? inp.value.trim() : "", e = DOC.pd[id];
+  if (!x || !e || e.del) { if (inp) inp.focus(); return; }
+  if ((e.ts || []).length >= 40) { toast("Máximo 40 tareas por día"); return; }
+  inp.value = "";
+  setColl([["pd", id, { ...e, ts: (e.ts || []).concat({ i: tid(), x: x.slice(0, 120), ok: false }) }]], "", false);
+}
+
+/* hoja de materia (crear / editar) */
+function openProj(pid) {
+  const p = pid ? projOf(pid) : null, used = new Set(projs().map((x) => x.col));
+  PE = p ? { id: pid, isNew: false, n: p.n, ab: p.ab, abT: true, col: p.col || 0, k: p.k }
+    : { id: "p" + tid(), isNew: true, n: "", ab: "", abT: false, col: [...PCOL.keys()].find((i) => !used.has(i)) ?? 0, k: "Final", f: "", tem: "", auto: true };
+  drawProj(true);
+}
+function drawProj(first) {
+  const st = sh.scrollTop;
+  const names = [...new Set(allItems().filter((i) => stOf(i.c).s !== "A").map(nmOf))];
+  openSheet(`<h3>${PE.isNew ? "Nueva planificación" : "Editar materia"}</h3><div class="code">${PE.isNew ? "La materia que vas a preparar y cuándo rendís" : esc(PE.n)}</div>
+  <label class="lbl" for="pen">Materia</label><input class="inp" id="pen" maxlength="60" list="penl" placeholder="Ej.: Análisis Matemático II" value="${esc(PE.n)}" autocomplete="off"><datalist id="penl">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+  <div class="two"><div><label class="lbl" for="pea">Iniciales <small class="src">en el calendario</small></label><input class="inp" id="pea" maxlength="4" value="${esc(PE.ab)}" placeholder="AM2" style="text-transform:uppercase;font-weight:700" autocomplete="off"></div>
+  <div><span class="lbl">Color</span><div class="pcols">${PCOL.map((c, i) => `<button class="${PE.col === i ? "on" : ""}" data-act="pecol" data-i="${i}" style="--pc:${c}" aria-label="Color ${i + 1}" aria-pressed="${PE.col === i}"></button>`).join("")}</div></div></div>
+  <span class="lbl">Qué preparás</span><div class="kchips">${PKINDS.map((k) => `<button data-act="pek" data-k="${k}" class="${PE.k === k ? "on" : ""}">${k}</button>`).join("")}</div>
+  ${PE.isNew ? `<label class="lbl" for="pef">Fecha del examen <small class="src">opcional</small></label><input class="inp" id="pef" type="date" value="${esc(PE.f)}">
+  <label class="lbl" for="pet">Temario <small class="src">un tema o unidad por renglón · opcional</small></label><textarea class="inp ta" id="pet" rows="4" placeholder="Unidad 1: Límites\nUnidad 2: Derivadas\nUnidad 3: Integrales">${esc(PE.tem)}</textarea>
+  <label class="tgl"><input type="checkbox" id="peauto" ${PE.auto ? "checked" : ""}><span>Después, armar el calendario automáticamente</span></label>` : ""}
+  <div class="err" id="peerr"></div>
+  <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="pesave">${PE.isNew ? "Crear" : "Guardar"}</button></div>
+  ${PE.isNew ? "" : `<button class="danger" data-act="pedel">Eliminar esta materia y toda su planificación</button>`}`);
+  if (!first) sh.scrollTop = st;
+}
+function readProj() {
+  const v = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+  for (const [id, k] of [["pen", "n"], ["pea", "ab"], ["pef", "f"], ["pet", "tem"]]) { const x = v(id); if (x != null) PE[k] = x; }
+  const a = $("#peauto"); if (a) PE.auto = a.checked;
+}
+function saveProj() {
+  readProj();
+  const n = PE.n.trim(), err = $("#peerr");
+  if (!n) { err.textContent = "Escribí el nombre de la materia."; return; }
+  const ab = (PE.ab.trim() || initials(n) || n.slice(0, 3)).toUpperCase().slice(0, 4);
+  const it = allItems().find((i) => nmOf(i).toLowerCase() === n.toLowerCase());
+  const e = { ...(PE.isNew ? { cr: Date.now() } : DOC.pp[PE.id]), n: n.slice(0, 60), ab, col: PE.col, k: PE.k };
+  delete e.c; delete e.t;
+  if (it) e.c = it.c;
+  const list = [["pp", PE.id, e]], f = PE.isNew && /^\d{4}-\d{2}-\d{2}$/.test(PE.f) ? PE.f : "";
+  if (PE.isNew) {
+    const tm = PE.tem.split(/\n+/).map((x) => x.trim()).filter(Boolean).slice(0, 80).map((x) => ({ i: tid(), x: x.slice(0, 80), b: 0 }));
+    if (tm.length) e.tm = tm;
+    if (f) list.push(["pd", dayId(PE.id, f), { p: PE.id, f, k: "ex" }]);
+  }
+  const id = PE.id, isNew = PE.isNew, auto = isNew && PE.auto;
+  closeSheet();
+  PL.p = id; PL.tab = "plan"; savePL();
+  if (location.hash !== "#agenda") location.hash = "#agenda";
+  SHOWN = null;
+  setColl(list, isNew ? `Listo: creaste la planificación de ${n}` : "Materia guardada", !isNew);
+  window.scrollTo(0, 0);
+  if (auto) openAuto(id);
+}
+
+/* hoja: armar calendario automático */
+function openAuto(pid) {
+  const p = projOf(pid);
+  if (!p) return;
+  const ex = examOf(pid), h = hoyS();
+  AU = { pid, from: h, to: ex && ex.e.f >= h ? ex.e.f : "", wd: [1, 2, 3, 4, 5], ratio: 2, rep: 3, sim: 2, rest: true, over: false, dist: !!(p.tm || []).length };
+  drawAuto(true);
+}
+const stepper = (k, v) => `<div class="simrow sm"><button class="stp" data-act="austep" data-k="${k}" data-d="-1" aria-label="Menos">−</button><input class="inp" id="au${k}" type="number" min="0" max="30" value="${v}" inputmode="numeric"><button class="stp" data-act="austep" data-k="${k}" data-d="1" aria-label="Más">+</button></div>`;
+function autoPrev() {
+  if (!AU.to) return "Elegí la fecha del examen.";
+  if (!AU.from || AU.from > AU.to) return "El día en que empezás tiene que ser antes del examen.";
+  if (!AU.wd.length) return "Elegí al menos un día de la semana para estudiar.";
+  const c = countK(autoPaint(AU));
+  return `<b>Va a quedar así:</b> ${DTK.filter((k) => c[k]).map((k) => dpill(k, `${DT[k].n}: ${c[k]}`)).join(" ")}`;
+}
+function drawAuto(first) {
+  const p = projOf(AU.pid), st = sh.scrollTop;
+  openSheet(`<h3>Armar calendario</h3><div class="code">${esc(p.n)} · pintamos los días por vos</div>
+  <div class="two"><div><label class="lbl" for="aufrom">Empiezo el</label><input class="inp" id="aufrom" type="date" value="${esc(AU.from)}"></div><div><label class="lbl" for="auto">Examen</label><input class="inp" id="auto" type="date" value="${esc(AU.to)}"></div></div>
+  <span class="lbl">Días de la semana que estudio</span><div class="wdch">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button data-act="auwd" data-d="${d}" class="${AU.wd.includes(d) ? "on" : ""}" aria-pressed="${AU.wd.includes(d)}">${"DLMMJVS"[d]}</button>`).join("")}</div>
+  <span class="lbl">Días de práctica (ejercicios)</span><div class="kchips">${[[0, "Solo estudio"], [2, "1 de cada 3"], [1, "Día por medio"]].map(([v, l]) => `<button data-act="aurat" data-v="${v}" class="${AU.ratio === v ? "on" : ""}">${l}</button>`).join("")}</div>
+  <div class="two"><div><span class="lbl">Repaso al final</span>${stepper("rep", AU.rep)}</div><div><span class="lbl">Autoevaluaciones</span>${stepper("sim", AU.sim)}</div></div>
+  <label class="tgl"><input type="checkbox" id="aurest" ${AU.rest ? "checked" : ""}><span>Los demás días, descanso</span></label>
+  <label class="tgl"><input type="checkbox" id="auover" ${AU.over ? "checked" : ""}><span>Reemplazar los días que ya pinté</span></label>
+  ${(p.tm || []).length ? `<label class="tgl"><input type="checkbox" id="audist" ${AU.dist ? "checked" : ""}><span>Repartir el temario (${p.tm.length} tema${p.tm.length > 1 ? "s" : ""}) en tareas de cada día</span></label>` : `<p class="hint">Tip: cargá el temario de la materia y la app también te arma las tareas de cada día.</p>`}
+  <div class="aprev" id="aprev">${autoPrev()}</div>
+  <div class="err" id="auerr"></div>
+  <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="auok">Pintar calendario</button></div>`);
+  if (!first) sh.scrollTop = st;
+}
+function readAuto() {
+  if (!AU) return;
+  const v = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+  const f = v("aufrom"), t = v("auto"); if (f != null) AU.from = f; if (t != null) AU.to = t;
+  for (const k of ["rep", "sim"]) { const x = v("au" + k); if (x != null) AU[k] = Math.max(0, Math.min(30, parseInt(x, 10) || 0)); }
+  for (const [id, k] of [["aurest", "rest"], ["auover", "over"], ["audist", "dist"]]) { const el = document.getElementById(id); if (el) AU[k] = el.checked; }
+}
+function applyAuto() {
+  readAuto();
+  const err = $("#auerr"), msg = autoPrev();
+  if (!AU.to || !AU.from || AU.from > AU.to || !AU.wd.length) { err.textContent = msg.replace(/<[^>]+>/g, ""); return; }
+  const pid = AU.pid, p = projOf(pid), h = hoyS(), cur = new Map(pdOf(pid).map((x) => [x.e.f, x])), ch = new Map();
+  // Si cambió la fecha del examen, el examen anterior (todavía no rendido) se despinta.
+  for (const x of pdOf(pid)) if (x.e.k === "ex" && x.e.f >= h && x.e.f !== AU.to) ch.set(x.id, { del: true });
+  for (const [f, k] of autoPaint(AU)) {
+    const x = cur.get(f);
+    if (x && !AU.over && k !== "ex") continue;
+    if (x && x.e.k === k) continue;
+    ch.set(dayId(pid, f), { ...(x ? x.e : {}), p: pid, f, k });
+  }
+  if (AU.dist && (p.tm || []).length) {
+    const merged = pdOf(pid).filter((x) => !(ch.get(x.id) || {}).del).map((x) => (ch.has(x.id) ? { id: x.id, e: ch.get(x.id) } : x));
+    for (const [id, e] of ch) if (!e.del && !merged.some((x) => x.id === id)) merged.push({ id, e });
+    for (const [id, e] of distribute(p, merged, h, tid)) ch.set(id, e);
+  }
+  const from = AU.from, dist = AU.dist && (p.tm || []).length;
+  closeSheet();
+  if (!ch.size) { toast("Tu calendario ya estaba así"); return; }
+  PL.m = from.slice(0, 7);
+  setColl([...ch].map(([id, e]) => ["pd", id, e]), `Calendario armado${dist ? " con tareas" : ""}: ${[...ch.values()].filter((e) => !e.del).length} días`);
+}
+
+/* hoja: pintar un rango */
+function openRange() {
+  const pr = projOf(PL.p);
+  RG = { p: pr ? pr.id : brushTarget(), k: PL.brush || "es", from: hoyS(), to: iso(addD(today0(), 6)), wd: [0, 1, 2, 3, 4, 5, 6], over: true };
+  drawRange(true);
+}
+function drawRange(first) {
+  const P = projs(), st = sh.scrollTop;
+  openSheet(`<h3>Pintar un rango</h3><div class="code">Vacaciones, una semana de estudio, de repaso…</div>
+  <label class="lbl" for="rgp">Para</label><select class="inp" id="rgp">${P.map((p) => `<option value="${p.id}" ${RG.p === p.id ? "selected" : ""}>${esc(p.n)}</option>`).join("")}<option value="" ${RG.p === "" ? "selected" : ""}>General (todas las materias)</option></select>
+  <span class="lbl">Tipo de día</span><div class="kchips dk">${DTK.map((k) => `<button data-act="rgk" data-k="${k}" class="${RG.k === k ? "on" : ""}" style="--c:${DT[k].c}"><i class="kdot"></i>${DT[k].n}</button>`).join("")}<button data-act="rgk" data-k="x" class="${RG.k === "x" ? "on" : ""}">${I("erase", 14, 2)} Despintar</button></div>
+  <div class="two"><div><label class="lbl" for="rgf">Desde</label><input class="inp" id="rgf" type="date" value="${esc(RG.from)}"></div><div><label class="lbl" for="rgt">Hasta</label><input class="inp" id="rgt" type="date" value="${esc(RG.to)}"></div></div>
+  <span class="lbl">Qué días de la semana</span><div class="wdch">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button data-act="rgwd" data-d="${d}" class="${RG.wd.includes(d) ? "on" : ""}" aria-pressed="${RG.wd.includes(d)}">${"DLMMJVS"[d]}</button>`).join("")}</div>
+  ${RG.k === "x" ? "" : `<label class="tgl"><input type="checkbox" id="rgover" ${RG.over ? "checked" : ""}><span>Reemplazar los días que ya estaban pintados</span></label>`}
+  <div class="err" id="rgerr"></div>
+  <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="rgok">Aplicar</button></div>`);
+  if (!first) sh.scrollTop = st;
+}
+function readRange() {
+  const v = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+  for (const [id, k] of [["rgp", "p"], ["rgf", "from"], ["rgt", "to"]]) { const x = v(id); if (x != null) RG[k] = x; }
+  const o = $("#rgover"); if (o) RG.over = o.checked;
+}
+function applyRange() {
+  readRange();
+  const err = $("#rgerr");
+  if (!RG.from || !RG.to || RG.from > RG.to) { err.textContent = "Revisá las fechas: «desde» tiene que ser antes de «hasta»."; return; }
+  if (!RG.wd.length) { err.textContent = "Elegí al menos un día de la semana."; return; }
+  const list = [], wd = new Set(RG.wd), X = parseD(RG.to);
+  let guard = 0;
+  for (let d = parseD(RG.from); d <= X && guard < 400; d = addD(d, 1), guard++) {
+    if (!wd.has(d.getDay())) continue;
+    const f = iso(d), id = dayId(RG.p, f), cur = DOC.pd[id], live = cur && !cur.del;
+    if (RG.k === "x") { if (live) list.push(["pd", id, { del: true }]); continue; }
+    if (live && (!RG.over || cur.k === RG.k)) continue;
+    list.push(["pd", id, { ...(live ? cur : {}), p: RG.p, f, k: RG.k }]);
+  }
+  const k = RG.k, from = RG.from;
+  closeSheet();
+  if (!list.length) { toast("No había días para cambiar"); return; }
+  PL.m = from.slice(0, 7);
+  setColl(list, k === "x" ? `${list.length} días despintados` : `${list.length} días de ${DT[k].n.toLowerCase()}`);
 }
 
 // Un solo lugar para todo el plan: obligatorias, inglés y optativas, con su avance en cada pestaña.
@@ -947,7 +1439,7 @@ function vPerfil() {
   <section class="card set">
     <button class="ln" data-act="syncnow"><span>Sincronizar ahora<small>Tu progreso se guarda en tu cuenta y se ve igual en todos tus dispositivos.</small></span>${I("chev", 18)}</button>
     <button class="ln" data-act="copy"><span>Copiar mis datos (JSON)</span>${I("chev", 18)}</button>
-    <button class="ln red" data-act="wipe" id="wipe"><span>Borrar todas mis notas y fechas</span></button>
+    <button class="ln red" data-act="wipe" id="wipe"><span>Borrar todas mis notas, fechas y planificaciones</span></button>
   </section>
   <button class="btn ghost full" data-act="logout">Cerrar sesión</button>
   <p class="note brandnote"><img src="/icons/logo-96.png" alt="" width="22" height="22">Mi Plan de Estudios · ${esc(PLAN.carrera)} ${esc(PLAN.plan)}</p>`;
@@ -955,7 +1447,7 @@ function vPerfil() {
 
 const VIEWS = { inicio: [vInicio, "home", "Inicio"], plan: [vPlan, "plan", "Mi carrera"], agenda: [vAgenda, "cal", "Próximos"], perfil: [vPerfil, "user", "Perfil"] };
 const SUB = { ingles: [vIngles, "plan"], optativas: [vOpt, "plan"], estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"], compartir: [vShare, "inicio"] };
-const WIDE = new Set(["inicio", "plan", "ingles", "optativas"]);
+const WIDE = new Set(["inicio", "plan", "ingles", "optativas", "agenda"]);
 
 function render(keepFocus) {
   if (!USER || !PLAN) return;
@@ -1137,7 +1629,7 @@ async function choosePlan(id) {
 /* ---------- hojas (edición, selector, perfil) ---------- */
 const ov = $("#ov"), sh = $("#sheet");
 function openSheet(html) { $("#toast").classList.remove("show"); sh.innerHTML = '<div class="grab"></div>' + html; ov.classList.add("open"); sh.scrollTop = 0; }
-function closeSheet() { ov.classList.remove("open"); E = null; EV = null; }
+function closeSheet() { ov.classList.remove("open"); E = null; EV = null; DY = null; PE = null; AU = null; RG = null; }
 function openEdit(c) {
   const t = stOf(c);
   E = { c, s: t.s, nota: t.nota ?? "", o: t.o || "", f: t.f || "", on: t.on || "" };
@@ -1217,6 +1709,7 @@ function toast(m, undo) {
 }
 $("#undo").onclick = () => {
   if (!LAST) return;
+  if (LAST.coll) { setColl(LAST.coll.map(([c, id, prev]) => [c, id, prev ? { ...prev } : { del: true }]), "Cambio deshecho", false); $("#toast").classList.remove("show"); return; }
   if (LAST.ev) { setEv(LAST.ev, LAST.prev ? { ...LAST.prev } : { del: true }, "Cambio deshecho", false); $("#toast").classList.remove("show"); return; }
   if (LAST.batch) { applyBatch(LAST.batch.map((x) => [x.code, x.prev ? { ...x.prev } : { del: true }]), "Importación deshecha", false); $("#toast").classList.remove("show"); return; }
   const { code, prev } = LAST;
@@ -1264,10 +1757,10 @@ document.addEventListener("click", async (e) => {
     navigator.clipboard.writeText(txt).then(() => toast("Datos copiados"), () => toast("No se pudo copiar"));
   }
   else if (a === "wipe") {
-    if (!b.dataset.sure) { b.dataset.sure = "1"; b.querySelector("span").textContent = "¿Seguro? Tocá otra vez para borrar todo"; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.querySelector("span").textContent = "Borrar todas mis notas y fechas"; } }, 4000); return; }
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.querySelector("span").textContent = "¿Seguro? Tocá otra vez para borrar todo"; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.querySelector("span").textContent = "Borrar todas mis notas, fechas y planificaciones"; } }, 4000); return; }
     const now = Date.now();
     for (const c of Object.keys(DOC.items)) { const e2 = { del: true, t: now }; DOC.items[c] = e2; PENDING.items[c] = e2; }
-    for (const id of Object.keys(DOC.ev)) { const e2 = { del: true, t: now }; DOC.ev[id] = e2; PENDING.ev[id] = e2; }
+    for (const k of COLLS) for (const id of Object.keys(DOC[k])) { const e2 = { del: true, t: now }; DOC[k][id] = e2; PENDING[k][id] = e2; }
     saveLocal(); render(); toast("Se borraron tus notas y fechas"); flush();
   }
   else if (a === "impok") confirmImport();
@@ -1302,6 +1795,64 @@ document.addEventListener("click", async (e) => {
     const id = EV.id; closeSheet(); setEv(id, { del: true }, "Fecha eliminada");
   }
   else if (a === "tktog") toggleTask(b.dataset.e, b.dataset.i);
+  // planificador
+  else if (a === "agtab") { e.preventDefault(); PL.tab = b.dataset.t; savePL(); SHOWN = null; render(); }
+  else if (a === "goplan") { PL.tab = "plan"; savePL(); if (location.hash === "#agenda") { SHOWN = null; render(); } else location.hash = "#agenda"; }
+  else if (a === "psel") { PL.p = b.dataset.p; savePL(); SHOWN = null; render(); window.scrollTo(0, 0); }
+  else if (a === "pnew") { closeSheet(); openProj(null); }
+  else if (a === "pedit") openProj(b.dataset.p || PL.p);
+  else if (a === "pecol") { readProj(); PE.col = +b.dataset.i; drawProj(); }
+  else if (a === "pek") { readProj(); PE.k = b.dataset.k; drawProj(); }
+  else if (a === "pesave") saveProj();
+  else if (a === "pedel") {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "¿Seguro? Tocá otra vez para eliminarla"; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = "Eliminar esta materia y toda su planificación"; } }, 4000); return; }
+    const id = PE.id, n = PE.n; closeSheet(); PL.p = "all"; savePL();
+    setColl([["pp", id, { del: true }]].concat(pdOf(id).map((x) => ["pd", x.id, { del: true }])), `Eliminaste ${n}`);
+  }
+  else if (a === "pbrush") { PL.brush = b.dataset.k || null; render(true); }
+  else if (a === "pbp") { PL.bp = b.dataset.p; savePL(); render(true); }
+  else if (a === "pmon") {
+    const d = +b.dataset.d;
+    if (!d) PL.m = iso(today0()).slice(0, 7);
+    else { const [y, m] = PL.m.split("-").map(Number), x = new Date(y, m - 1 + d, 1); PL.m = iso(x).slice(0, 7); }
+    render(true);
+  }
+  else if (a === "pday") {
+    if (PL.brush && b.closest(".pgrid")) { if (e.detail === 0) { const f = b.dataset.day; paintDays([f], eraseMode(f)); } return; }
+    closeSheet(); openDay(b.dataset.day);
+  }
+  else if (a === "pdtk") pdToggle(b.dataset.id, b.dataset.i);
+  else if (a === "plate") moveLate(b.dataset.p);
+  else if (a === "pdist") doDist(PL.p);
+  else if (a === "pauto") openAuto(PL.p);
+  else if (a === "prange") openRange();
+  else if (a === "ptmadd") { const i = $("#tmx"); if (i && addTopics(PL.p, i.value)) { const n = $("#tmx"); if (n) { n.value = ""; n.focus(); } } else if (i) i.focus(); }
+  else if (a === "ptmb") {
+    const p = projOf(PL.p); if (!p) return;
+    const before = lvNow(p.id), bit = 1 << +b.dataset.j; let on = false;
+    const tm = (p.tm || []).map((t) => { if (t.i !== b.dataset.t) return t; on = !((t.b || 0) & bit); return { ...t, b: (t.b || 0) ^ bit }; });
+    setColl([["pp", p.id, { ...DOC.pp[p.id], tm }]], "", false);
+    if (on) lvToast(p.id, before, `${STG[+b.dataset.j].n} · +15 XP`);
+  }
+  else if (a === "ptmdel") { const p = projOf(PL.p); if (!p) return; const t = (p.tm || []).find((x) => x.i === b.dataset.t); setColl([["pp", p.id, { ...DOC.pp[p.id], tm: (p.tm || []).filter((x) => x.i !== b.dataset.t) }]], `Quitaste «${t ? t.x : "el tema"}»`); }
+  else if (a === "dadd") {
+    const sel = $("#dap"), pid = sel ? sel.value : DY.p || "", f = DY.f, k = b.dataset.k;
+    if (pid && !projOf(pid)) return;
+    DY.p = pid;
+    const id = dayId(pid, f), cur = DOC.pd[id];
+    setColl([["pd", id, { ...(cur && !cur.del ? cur : {}), p: pid, f, k }]], `${DT[k].n} · ${pNm(projOf(pid))}`);
+  }
+  else if (a === "dk") { const x = DOC.pd[b.dataset.id]; if (x && !x.del && x.k !== b.dataset.k) setColl([["pd", b.dataset.id, { ...x, k: b.dataset.k }]], `Cambiado a ${DT[b.dataset.k].n.toLowerCase()}`); }
+  else if (a === "ddel") { const x = DOC.pd[b.dataset.id]; if (x && !x.del) setColl([["pd", b.dataset.id, { del: true }]], "Día despintado"); }
+  else if (a === "dtkdel") { const x = DOC.pd[b.dataset.id]; if (x && !x.del) setColl([["pd", b.dataset.id, { ...x, ts: (x.ts || []).filter((t) => t.i !== b.dataset.i) }]], "Tarea borrada"); }
+  else if (a === "dtkadd") dayAddTask(b.dataset.id);
+  else if (a === "auwd") { readAuto(); const d = +b.dataset.d; AU.wd = AU.wd.includes(d) ? AU.wd.filter((x) => x !== d) : AU.wd.concat(d); drawAuto(); }
+  else if (a === "aurat") { readAuto(); AU.ratio = +b.dataset.v; drawAuto(); }
+  else if (a === "austep") { readAuto(); const k = b.dataset.k; AU[k] = Math.max(0, Math.min(30, AU[k] + +b.dataset.d)); drawAuto(); }
+  else if (a === "auok") applyAuto();
+  else if (a === "rgk") { readRange(); RG.k = b.dataset.k; drawRange(); }
+  else if (a === "rgwd") { readRange(); const d = +b.dataset.d; RG.wd = RG.wd.includes(d) ? RG.wd.filter((x) => x !== d) : RG.wd.concat(d); drawRange(); }
+  else if (a === "rgok") applyRange();
   else if (a === "sht") { SH.t = b.dataset.t; render(true); }
   else if (a === "shf") { SH.f = b.dataset.f; render(true); }
   else if (a === "shmat") { SH.t = "materia"; SH.code = b.dataset.c; closeSheet(); location.hash = "#compartir"; }
@@ -1329,16 +1880,28 @@ document.addEventListener("submit", async (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "shmatsel") { SH.code = e.target.value; render(true); return; }
+  if (e.target.dataset && e.target.dataset.note) {
+    const id = e.target.dataset.note, x = DOC.pd[id], v = e.target.value.trim().slice(0, 400);
+    if (x && !x.del && v !== (x.nt || "")) { const n = { ...x, nt: v }; if (!v) delete n.nt; setColl([["pd", id, n]], "Nota guardada", false); }
+    return;
+  }
+  if (e.target.id === "dap" && DY) { DY.p = e.target.value; return; }
+  if (AU && e.target.id && e.target.id.startsWith("au")) { readAuto(); const el = $("#aprev"); if (el) el.innerHTML = autoPrev(); return; }
   if (e.target.id === "evc" && EV) { const was = EV.c === "__otra"; readEv(); if (was !== (EV.c === "__otra")) { drawEv(); const o = $("#evon"); if (o) o.focus(); } return; }
   if (e.target.id === "shname") { SH.name = e.target.checked; render(true); return; } if (e.target.id === "hfile") { const f = e.target.files && e.target.files[0]; e.target.value = ""; readHistoria(f); } });
 document.addEventListener("input", (e) => {
   if (e.target.id === "q") { F.q = e.target.value; render(true); }
   else if (e.target.id === "oq") { OQ.q = e.target.value; render(true); }
   else if (e.target.id === "tgt") { SIM = e.target.value; $("#simr").textContent = simText(); }
+  else if (e.target.id === "pen" && PE && !PE.abT) { const a = $("#pea"); if (a) a.value = initials(e.target.value); }
+  else if (e.target.id === "pea" && PE) PE.abT = true;
+  else if (AU && e.target.id && e.target.id.startsWith("au")) { readAuto(); const el = $("#aprev"); if (el) el.innerHTML = autoPrev(); }
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && ov.classList.contains("open")) closeSheet();
   else if (e.key === "Enter" && e.target.matches && e.target.matches('[role="button"][data-act]')) e.target.click();
+  else if (e.key === "Enter" && e.target.id === "tmx") { e.preventDefault(); const b = document.querySelector('[data-act="ptmadd"]'); if (b) b.click(); }
+  else if (e.key === "Enter" && e.target.dataset && e.target.dataset.dtx) { e.preventDefault(); dayAddTask(e.target.dataset.dtx); }
   else if (e.key === "Enter" && e.target.id === "tkx") { e.preventDefault(); const b = document.querySelector('[data-act="evtkadd"]'); if (b) b.click(); }
 });
 addEventListener("hashchange", route);
@@ -1347,6 +1910,31 @@ addEventListener("offline", () => setSync("off"));
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { flush(); pull(); } });
 setInterval(() => { if (USER && document.visibilityState === "visible" && !$("#ov").classList.contains("open")) pull(); }, 60000);
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; if (USER) render(true); });
+
+/* pintar días arrastrando el dedo o el mouse sobre el calendario */
+function dragMark(c) {
+  const f = c.dataset.day;
+  if (!DRAG || DRAG.set.has(f)) return;
+  DRAG.set.add(f);
+  c.classList.add(DRAG.erase ? "pvx" : "pv");
+  if (!DRAG.erase) c.style.setProperty("--pv", DT[PL.brush].c);
+}
+document.addEventListener("pointerdown", (e) => {
+  if (!PL.brush || e.button > 0) return;
+  const c = e.target.closest && e.target.closest(".pgrid [data-day]");
+  if (!c) return;
+  e.preventDefault();
+  DRAG = { set: new Set(), erase: eraseMode(c.dataset.day) };
+  dragMark(c);
+});
+document.addEventListener("pointermove", (e) => {
+  if (!DRAG) return;
+  const el = document.elementFromPoint(e.clientX, e.clientY), c = el && el.closest(".pgrid [data-day]");
+  if (c) dragMark(c);
+});
+const dragEnd = () => { if (!DRAG) return; const d = DRAG; DRAG = null; paintDays([...d.set], d.erase); };
+document.addEventListener("pointerup", dragEnd);
+document.addEventListener("pointercancel", dragEnd);
 
 /* tooltips de gráficos */
 const tip = $("#tip");

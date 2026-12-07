@@ -10,7 +10,7 @@ const STATES = new Set(["P", "C", "R", "A"]);
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
-const empty = () => ({ items: {}, perfil: {}, ev: {}, updated: 0 });
+const empty = () => ({ items: {}, perfil: {}, ev: {}, pp: {}, pd: {}, updated: 0 });
 
 function cleanEntry(e) {
   if (!e || typeof e !== "object") return null;
@@ -63,6 +63,76 @@ function cleanEv(e) {
   return out;
 }
 
+// Planificador: materias a preparar (pp) y días pintados con su tipo, tareas y notas (pd).
+const PPID = /^p[a-z0-9]{4,16}$/;
+const PDID = /^d-[a-z0-9]{1,17}-\d{8}$/;
+const DTYPES = new Set(["es", "pr", "tp", "re", "ev", "ex", "de"]);
+const PKINDS = new Set(["Final", "Parcial", "Recuperatorio", "Coloquio", "Otro"]);
+const int = (v, lo, hi, def) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : def; };
+function cleanPp(e) {
+  if (!e || typeof e !== "object") return null;
+  const t = Number(e.t);
+  if (!Number.isFinite(t) || t <= 0) return null;
+  if (e.del) return { del: true, t };
+  const n = str(e.n, 60).trim();
+  if (!n) return null;
+  const out = { n, ab: str(e.ab, 4).trim() || n.slice(0, 3).toUpperCase(), col: int(e.col, 0, 9, 0), k: PKINDS.has(e.k) ? e.k : "Final", t };
+  if (typeof e.c === "string" && CODE.test(e.c)) out.c = e.c;
+  const cr = Number(e.cr);
+  if (Number.isFinite(cr) && cr > 0) out.cr = cr;
+  if (Array.isArray(e.tm)) {
+    const tm = e.tm.slice(0, 80)
+      .map((x) => (x && typeof x === "object" ? { i: str(x.i, 12), x: str(x.x, 80).trim(), b: int(x.b, 0, 15, 0) } : null))
+      .filter((x) => x && x.i && x.x);
+    if (tm.length) out.tm = tm;
+  }
+  return out;
+}
+function cleanPd(e) {
+  if (!e || typeof e !== "object") return null;
+  const t = Number(e.t);
+  if (!Number.isFinite(t) || t <= 0) return null;
+  if (e.del) return { del: true, t };
+  if (!DATE.test(e.f || "") || !DTYPES.has(e.k)) return null;
+  const out = { f: e.f, k: e.k, p: typeof e.p === "string" && PPID.test(e.p) ? e.p : "", t };
+  const nt = str(e.nt, 400).trim();
+  if (nt) out.nt = nt;
+  if (Array.isArray(e.ts)) {
+    const ts = e.ts.slice(0, 40).map((x) => {
+      if (!x || typeof x !== "object") return null;
+      const o = { i: str(x.i, 12), x: str(x.x, 120).trim(), ok: x.ok === true };
+      if (x.a === true) o.a = true;
+      const tp = str(x.tp, 12);
+      if (tp) { o.tp = tp; o.st = int(x.st, 0, 3, 0); }
+      if (o.ok && DATE.test(x.dn || "")) o.dn = x.dn;
+      return o;
+    }).filter((x) => x && x.i && x.x);
+    if (ts.length) out.ts = ts;
+  }
+  return out;
+}
+// Fusiona una colección (gana la entrada más nueva). Si se acumulan demasiadas, primero se descartan los borrados más viejos.
+function merge(doc, body, coll, idRe, clean, maxChanges, maxStored) {
+  doc[coll] = doc[coll] && typeof doc[coll] === "object" ? doc[coll] : {};
+  const inc = body && typeof body[coll] === "object" && body[coll] ? body[coll] : {};
+  const ids = Object.keys(inc);
+  if (ids.length > maxChanges) return "Demasiados cambios.";
+  for (const id of ids) {
+    if (!idRe.test(id)) continue;
+    const e = clean(inc[id]);
+    if (!e) continue;
+    const cur = doc[coll][id];
+    if (!cur || e.t >= cur.t) doc[coll][id] = e;
+  }
+  const C = doc[coll];
+  if (Object.keys(C).length > maxStored) {
+    const old = Object.entries(C).filter(([, e]) => e.del).sort((a, b) => a[1].t - b[1].t);
+    while (Object.keys(C).length > maxStored && old.length) delete C[old.shift()[0]];
+    if (Object.keys(C).length > maxStored) return "Llegaste al máximo de datos guardados.";
+  }
+  return "";
+}
+
 export default async (req) => {
   try { await refreshSession(); } catch { /* el token sigue sirviendo si no venció */ }
   const user = await getUser();
@@ -104,22 +174,9 @@ export default async (req) => {
       const cur = doc.items[c];
       if (!cur || e.t >= cur.t) doc.items[c] = e;
     }
-    doc.ev = doc.ev && typeof doc.ev === "object" ? doc.ev : {};
-    const evs = body && typeof body.ev === "object" && body.ev ? body.ev : {};
-    const ids = Object.keys(evs);
-    if (ids.length > 400) return json({ error: "Demasiados cambios." }, 413);
-    for (const id of ids) {
-      if (!EVID.test(id)) continue;
-      const e = cleanEv(evs[id]);
-      if (!e) continue;
-      const cur = doc.ev[id];
-      if (!cur || e.t >= cur.t) doc.ev[id] = e;
-    }
-    // Si se acumulan demasiados, primero se descartan los borrados más viejos.
-    if (Object.keys(doc.ev).length > MAX_EV) {
-      const old = Object.entries(doc.ev).filter(([, e]) => e.del).sort((a, b) => a[1].t - b[1].t);
-      while (Object.keys(doc.ev).length > MAX_EV && old.length) delete doc.ev[old.shift()[0]];
-      if (Object.keys(doc.ev).length > MAX_EV) return json({ error: "Demasiadas fechas agendadas." }, 413);
+    for (const [coll, re, fn, mc, ms] of [["ev", EVID, cleanEv, 400, MAX_EV], ["pp", PPID, cleanPp, 200, 150], ["pd", PDID, cleanPd, 3000, 4000]]) {
+      const err = merge(doc, body, coll, re, fn, mc, ms);
+      if (err) return json({ error: err }, 413);
     }
     const p = body && body.perfil;
     // El plan de estudios se elige una sola vez: si ya hay uno guardado, no se cambia.
