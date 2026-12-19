@@ -51,12 +51,12 @@ body:not(.authed) .top,body:not(.authed) nav{display:none}
 .hero p{margin:0 0 14px;color:#cfd2d7;font-size:14px}
 .rotor{width:184px;height:184px;margin:-18px -6px -18px -40px;position:relative;z-index:1;filter:drop-shadow(0 18px 24px rgba(0,0,0,.6))}
 .spin{transform-origin:100px 100px;animation:spin 1.6s cubic-bezier(.2,.7,.2,1),idle 70s linear 1.6s infinite}
-.spin2{animation:spin2 1.6s cubic-bezier(.2,.7,.2,1),idle 29.1667s linear 1.6s infinite reverse}
+.spin2{animation:spin2 1.6s cubic-bezier(.2,.7,.2,1),idle 31.8182s linear 1.6s infinite reverse}
 .smoke circle{animation:smoke 3.2s ease-out infinite;transform-box:fill-box;transform-origin:center}.smoke circle:nth-child(2){animation-delay:-1.1s}.smoke circle:nth-child(3){animation-delay:-2.2s}
 @keyframes smoke{0%{opacity:0;transform:translate(0,4px) scale(.6)}30%{opacity:.75}100%{opacity:0;transform:translate(5px,-7px) scale(1.5)}}
 @keyframes idle{from{transform:rotate(0)}to{transform:rotate(360deg)}}
 @keyframes spin{from{transform:rotate(-200deg)}to{transform:rotate(0)}}
-@keyframes spin2{from{transform:rotate(480deg)}to{transform:rotate(0)}}
+@keyframes spin2{from{transform:rotate(440deg)}to{transform:rotate(0)}}
 body.rm .spin,body.rm .spin2,body.rm .smoke circle{animation:none}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:46px;padding:0 18px;border-radius:14px;font-weight:600;background:linear-gradient(180deg,#2a9bcb,var(--red2));box-shadow:0 8px 22px rgba(27,132,176,.35),inset 0 1px 0 rgba(255,255,255,.25);color:#fff;position:relative;z-index:2;text-decoration:none}
 .btn.ghost{background:#202227;box-shadow:inset 0 0 0 1px var(--line)}

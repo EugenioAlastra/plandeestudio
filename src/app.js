@@ -409,71 +409,59 @@ function gearPath(cx, cy, n, ro, ri) {
   }
   return "M" + pts.map((q) => q[0].toFixed(1) + " " + q[1].toFixed(1)).join("L") + "Z";
 }
-// Engranaje con dientes de perfil evolvente (como uno real), centrado en (0,0).
+// Engranaje de dientes rectos y casi cuadrados, centrado en (0,0). Las medidas (flancos de 6°, cabeza 0,8 m,
+// pie 1,25 m y dientes al 82 % del paso) se verificaron simulando el giro: los dos engranajes nunca se pisan.
 // N dientes, módulo m; o = giro inicial en radianes (para que los dientes de dos engranajes encajen).
-function gearInv(N, m, o = 0) {
-  const Rp = (N * m) / 2, Ra = Rp + m, Rf = Rp - 1.25 * m, rb = Rp * Math.cos(Math.PI / 9);
-  const inv = (a) => Math.tan(a) - a, invP = inv(Math.PI / 9);
-  const half = (r) => Math.PI / (2 * N) + invP - (r > rb ? inv(Math.acos(rb / r)) : 0);
+function gearSq(N, m, o = 0) {
+  const Rp = (N * m) / 2, Ra = Rp + 0.8 * m, Rf = Rp - 1.25 * m, t = Math.tan((6 * Math.PI) / 180);
+  const half = (r) => ((0.82 * Math.PI * m) / 4 + (Rp - r) * t) / r;
   const P = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
-  const pts = [], step = (2 * Math.PI) / N, r0 = Math.max(Rf, rb);
+  const pts = [], step = (2 * Math.PI) / N;
   for (let i = 0; i < N; i++) {
     const c = o + i * step;
-    pts.push(P(Rf, c - half(r0) - 0.04 * step));
-    for (let k = 0; k <= 6; k++) { const r = r0 + ((Ra - r0) * k) / 6; pts.push(P(r, c - half(r))); }
-    pts.push(P(Ra, c));
-    for (let k = 6; k >= 0; k--) { const r = r0 + ((Ra - r0) * k) / 6; pts.push(P(r, c + half(r))); }
-    pts.push(P(Rf, c + half(r0) + 0.04 * step));
-    const g0 = c + half(r0) + 0.04 * step, g1 = c + step - half(r0) - 0.04 * step;
-    for (let k = 1; k < 4; k++) pts.push(P(Rf, g0 + ((g1 - g0) * k) / 4));
+    pts.push(P(Rf, c - half(Rf)), P(Ra, c - half(Ra)), P(Ra, c + half(Ra)), P(Rf, c + half(Rf)));
+    const g0 = c + half(Rf), g1 = c + step - half(Rf);
+    for (let k = 1; k < 3; k++) pts.push(P(Rf, g0 + ((g1 - g0) * k) / 3));
   }
   return "M" + pts.map((q) => q[0].toFixed(2) + " " + q[1].toFixed(2)).join("L") + "Z";
 }
-// Avance de carrera: anillo de progreso con dos engranajes que encajan y una fábrica en el centro.
+// Avance de carrera: anillo de progreso y dos engranajes acoplados (giran juntos), con una fábrica en el centro.
 function rotor(p) {
-  const N1 = 24, N2 = 10, m = 5.4, R1 = (N1 * m) / 2, R2 = (N2 * m) / 2, phi = (145 * Math.PI) / 180;
+  const N1 = 22, N2 = 10, m = 6, R1 = (N1 * m) / 2, R2 = (N2 * m) / 2, phi = (145 * Math.PI) / 180;
   const sx = 100 + (R1 + R2) * Math.cos(phi), sy = 100 + (R1 + R2) * Math.sin(phi);
-  const RR = 80, C = 2 * Math.PI * RR, end = -Math.PI / 2 + p * 2 * Math.PI;
-  // Rayos curvos del engranaje grande (entre la corona y el centro).
-  const spokes = [0, 1, 2, 3, 4].map((k) => { const a = (k * 72 + 18) * Math.PI / 180, b = a + 0.62; const q = (r, x) => `${(r * Math.cos(x)).toFixed(1)} ${(r * Math.sin(x)).toFixed(1)}`;
-    return `M${q(37, a)}L${q(50, a + 0.08)}A50 50 0 0 1 ${q(50, b - 0.08)}L${q(37, b)}A37 37 0 0 0 ${q(37, a)}Z`; }).join("");
-  const holes2 = [0, 1, 2, 3].map((k) => { const a = (k * 90 + 45) * Math.PI / 180; return `<circle cx="${(13 * Math.cos(a)).toFixed(1)}" cy="${(13 * Math.sin(a)).toFixed(1)}" r="3.6"/>`; }).join("");
-  return `<svg class="rotor" viewBox="-18 -14 232 232" role="img" aria-label="Avance de carrera ${Math.round(p * 100)}%">
+  const RR = 82, C = 2 * Math.PI * RR, end = -Math.PI / 2 + p * 2 * Math.PI;
+  const ring = (n, r, rad) => Array.from({ length: n }, (_, k) => { const a = ((k * 360) / n + 180 / n) * Math.PI / 180; return `<circle cx="${(r * Math.cos(a)).toFixed(1)}" cy="${(r * Math.sin(a)).toFixed(1)}" r="${rad}"/>`; }).join("");
+  return `<svg class="rotor" viewBox="-20 -14 234 234" role="img" aria-label="Avance de carrera ${Math.round(p * 100)}%">
   <defs>
-    <radialGradient id="steel" cx="0" cy="0" r="72" gradientUnits="userSpaceOnUse"><stop offset=".5" stop-color="#c3c8cf"/><stop offset=".8" stop-color="#9aa1aa"/><stop offset=".9" stop-color="#d9dde2"/><stop offset="1" stop-color="#6f767f"/></radialGradient>
-    <radialGradient id="steel2" cx="0" cy="0" r="33" gradientUnits="userSpaceOnUse"><stop offset=".3" stop-color="#5fc3ec"/><stop offset=".75" stop-color="#1b84b0"/><stop offset=".86" stop-color="#7fd0f2"/><stop offset="1" stop-color="#0c5272"/></radialGradient>
-    <radialGradient id="web" cx="0" cy="0" r="52" gradientUnits="userSpaceOnUse"><stop offset=".65" stop-color="#7b828b"/><stop offset=".95" stop-color="#a9afb7"/><stop offset="1" stop-color="#5f656e"/></radialGradient>
+    <radialGradient id="steel" cx="0" cy="0" r="74" gradientUnits="userSpaceOnUse"><stop offset=".45" stop-color="#d4d8dd"/><stop offset=".82" stop-color="#9aa0a8"/><stop offset="1" stop-color="#5b6169"/></radialGradient>
+    <radialGradient id="steel2" cx="0" cy="0" r="36" gradientUnits="userSpaceOnUse"><stop offset=".35" stop-color="#a9afb7"/><stop offset=".8" stop-color="#6f767f"/><stop offset="1" stop-color="#40454c"/></radialGradient>
     <linearGradient id="hubg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c3037"/><stop offset="1" stop-color="#121418"/></linearGradient>
     <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f5f7"/><stop offset="1" stop-color="#aab0b8"/></linearGradient>
     <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fdcff"/><stop offset="1" stop-color="#1b84b0"/></linearGradient>
-    <clipPath id="hubc"><circle cx="100" cy="100" r="33"/></clipPath>
+    <clipPath id="hubc"><circle cx="100" cy="100" r="31"/></clipPath>
   </defs>
   <circle cx="100" cy="100" r="${RR}" fill="none" stroke="#24272c" stroke-width="8"/>
   ${p > 0 ? `<circle cx="100" cy="100" r="${RR}" fill="none" stroke="#1b84b0" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 100 100)"/>
-  <circle cx="${(100 + RR * Math.cos(end)).toFixed(1)}" cy="${(100 + RR * Math.sin(end)).toFixed(1)}" r="5.5" fill="#dff4fd" stroke="#1b84b0" stroke-width="3"/>` : ""}
+  <circle cx="${(100 + RR * Math.cos(end)).toFixed(1)}" cy="${(100 + RR * Math.sin(end)).toFixed(1)}" r="5" fill="#dff4fd" stroke="#1b84b0" stroke-width="3"/>` : ""}
   <g class="spin"><g transform="translate(100 100)">
-    <path d="${gearInv(N1, m, phi)}" fill="url(#steel)" stroke="#3d4249" stroke-width="1.2" stroke-linejoin="round"/>
-    <circle r="55" fill="none" stroke="rgba(0,0,0,.3)" stroke-width="2"/><circle r="52" fill="url(#web)"/>
-    <path d="${spokes}" fill="#121418" stroke="rgba(0,0,0,.5)" stroke-width="1.4"/>
-    <circle r="51" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="1"/>
-    <g fill="#5d636c">${[0, 1, 2, 3, 4].map((k) => { const a = k * 72 * Math.PI / 180; return `<circle cx="${(43.5 * Math.cos(a)).toFixed(1)}" cy="${(43.5 * Math.sin(a)).toFixed(1)}" r="1.6"/>`; }).join("")}</g>
+    <path d="${gearSq(N1, m, phi)}" fill="url(#steel)" stroke="#2b2f35" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle r="${(R1 - 1.25 * m - 5).toFixed(1)}" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="3"/>
+    <g fill="#15171b">${ring(6, 45, 7.5)}</g>
   </g></g>
   <g class="spin2" style="transform-origin:${sx.toFixed(2)}px ${sy.toFixed(2)}px"><g transform="translate(${sx.toFixed(2)} ${sy.toFixed(2)})">
-    <path d="${gearInv(N2, m, phi + Math.PI + Math.PI / N2)}" fill="url(#steel2)" stroke="#0b4c68" stroke-width="1.2" stroke-linejoin="round"/>
-    <circle r="18" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="1.6"/><g fill="#0b3d55">${holes2}</g>
-    <circle r="6.5" fill="#15171b" stroke="#7fd0f2" stroke-width="1.4"/><path d="M-1.6 -6.5h3.2v3h-3.2Z" fill="#7fd0f2"/>
+    <path d="${gearSq(N2, m, phi + Math.PI + Math.PI / N2)}" fill="url(#steel2)" stroke="#2b2f35" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle r="15.5" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="2"/><g fill="#15171b">${ring(4, 13, 3.4)}</g>
+    <circle r="6.5" fill="#15171b" stroke="#5c6068" stroke-width="1.5"/>
   </g></g>
-  <circle cx="100" cy="100" r="35" fill="url(#hubg)" stroke="#6b717a" stroke-width="2.2"/>
-  <circle cx="100" cy="100" r="31.5" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="1"/>
+  <circle cx="100" cy="100" r="33" fill="url(#hubg)" stroke="#5c6068" stroke-width="2"/>
   <g clip-path="url(#hubc)">
-    <g class="smoke" fill="#c9ccd1"><circle cx="86" cy="79" r="2.6"/><circle cx="89" cy="74.5" r="3.4"/><circle cx="93.5" cy="71" r="2.6"/></g>
-    <path d="M82.5 114V82.5h6V114Z" fill="url(#wall)"/><rect x="81.7" y="80.6" width="7.6" height="2.6" rx=".8" fill="#e6e8eb"/><rect x="82.5" y="88" width="6" height="2" fill="#1b84b0"/>
-    <path d="M88.5 114V97.5L95 91v6.5L101.5 91v6.5L108 91v6.5h4.5V114Z" fill="url(#wall)"/>
-    <path d="M95 91v6.5l-4.8 0ZM101.5 91v6.5h-4.8ZM108 91v6.5h-4.8Z" fill="url(#glass)" opacity=".95"/>
-    <g fill="#1d3f50"><rect x="90.5" y="101" width="4" height="4.6" rx=".6"/><rect x="96.5" y="101" width="4" height="4.6" rx=".6"/><rect x="102.5" y="101" width="4" height="4.6" rx=".6"/></g>
-    <g fill="#4cb8e8" opacity=".9"><rect x="90.5" y="101" width="4" height="2" rx=".5"/><rect x="102.5" y="101" width="4" height="2" rx=".5"/></g>
-    <path d="M112.5 114v-12.5h8V114Z" fill="#c9ced5"/><path d="M111.8 101.8l4.6-3.2 4.6 3.2Z" fill="#e6e8eb"/><rect x="114.6" y="107" width="3.8" height="7" rx=".6" fill="#1b84b0"/>
-    <rect x="78" y="114" width="44" height="2.4" rx="1.2" fill="#6b717a"/>
+    <g class="smoke" fill="#c9ccd1"><circle cx="86" cy="80" r="2.4"/><circle cx="89" cy="75.5" r="3.1"/><circle cx="93.5" cy="72" r="2.4"/></g>
+    <path d="M83 113V83.5h5.5V113Z" fill="url(#wall)"/><rect x="82.2" y="81.6" width="7.1" height="2.4" rx=".8" fill="#e6e8eb"/><rect x="83" y="88.5" width="5.5" height="1.9" fill="#1b84b0"/>
+    <path d="M88.5 113V97.5L94.5 91.5v6L100.5 91.5v6L106.5 91.5v6h4.5V113Z" fill="url(#wall)"/>
+    <path d="M94.5 91.5v6h-4.4ZM100.5 91.5v6h-4.4ZM106.5 91.5v6h-4.4Z" fill="url(#glass)"/>
+    <g fill="#1d3f50"><rect x="90.4" y="101" width="3.8" height="4.4" rx=".5"/><rect x="96" y="101" width="3.8" height="4.4" rx=".5"/><rect x="101.6" y="101" width="3.8" height="4.4" rx=".5"/></g>
+    <path d="M111 113v-11.5h7.5V113Z" fill="#c9ced5"/><path d="M110.3 101.8l4.45-3 4.45 3Z" fill="#e6e8eb"/><rect x="113" y="106.5" width="3.5" height="6.5" rx=".5" fill="#1b84b0"/>
+    <rect x="79" y="113" width="42" height="2.2" rx="1.1" fill="#6b717a"/>
   </g>
 </svg>`;
 }
