@@ -88,7 +88,22 @@ async function publicPlans(u, viewer) {
   return { pp, pd };
 }
 
+// Huella del correo (no se guarda el correo): sirve para no mostrarte tus otras cuentas en el buscador.
+async function ehash(email) {
+  const e = String(email || "").trim().toLowerCase();
+  if (!e) return "";
+  const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(e)));
+  return [...b.slice(0, 12)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+async function markEmail(st, u, user) {
+  const eh = await ehash(user.email);
+  if (!eh) return "";
+  const idxe = await get(st, "idxe", {});
+  if (idxe[u] !== eh) { idxe[u] = eh; await st.setJSON("idxe", idxe); }
+  return eh;
+}
 async function me(st, u, user) {
+  try { await markEmail(st, u, user); } catch { /* no impide cargar Compañeros */ }
   const [pf, r, nt] = await Promise.all([get(st, `pf/${u}`, null), relOf(st, u), get(st, `nt/${u}`, { l: [], seen: 0 })]);
   const ids = [...new Set([...(nt.l || []).map((x) => x.u)])];
   const [fr, fg, ri, ros, who] = await Promise.all([cards(st, r.fr), cards(st, r.fg), cards(st, r.ri), cards(st, r.ro), cards(st, ids)]);
@@ -122,8 +137,9 @@ export default async (req) => {
       if (s.length < 2) return json({ l: [] });
       const words = s.split(" ");
       try { await fillIndex(st); } catch { /* se busca con lo que ya está en el índice */ }
-      const idx = await get(st, "idx", {});
-      const hits = Object.entries(idx).filter(([id, n]) => id !== u && words.every((w) => norm(n).includes(w)))
+      const [idx, idxe, eh] = await Promise.all([get(st, "idx", {}), get(st, "idxe", {}), markEmail(st, u, user).catch(() => "")]);
+      const mine = (id) => id === u || (eh && idxe[id] === eh);
+      const hits = Object.entries(idx).filter(([id, n]) => !mine(id) && words.every((w) => norm(n).includes(w)))
         .map(([id, n]) => ({ id, rank: norm(n).startsWith(s) ? 0 : norm(n).split(" ").some((w) => w.startsWith(words[0])) ? 1 : 2, n }))
         .sort((a, b) => a.rank - b.rank || a.n.localeCompare(b.n)).slice(0, 25);
       const r = await relOf(st, u);
