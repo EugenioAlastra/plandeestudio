@@ -414,8 +414,8 @@ function gearPath(cx, cy, n, ro, ri) {
 // N dientes, módulo m; o = giro inicial en radianes (para que los dientes de dos engranajes encajen).
 // Engranaje de dientes trapezoidales (flancos rectos). Medidas verificadas para que dos ruedas acopladas no se pisen.
 function gearSq(N, m, o = 0) {
-  const Rp = (N * m) / 2, Ra = Rp + 0.85 * m, Rf = Rp - 1.15 * m, t = Math.tan((16 * Math.PI) / 180);
-  const half = (r) => ((0.76 * Math.PI * m) / 4 + (Rp - r) * t) / r;
+  const Rp = (N * m) / 2, Ra = Rp + 0.65 * m, Rf = Rp - m, t = Math.tan((8 * Math.PI) / 180);
+  const half = (r) => ((0.8 * Math.PI * m) / 4 + (Rp - r) * t) / r;
   const P = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
   const pts = [], step = (2 * Math.PI) / N;
   for (let i = 0; i < N; i++) {
@@ -429,7 +429,7 @@ function gearSq(N, m, o = 0) {
 // Avance de carrera: anillo de progreso y dos engranajes cromados acoplados, con una fábrica en el centro.
 // El relieve sale de copias desplazadas (luz arriba a la izquierda, espesor abajo a la derecha) que giran juntas.
 function rotor(p) {
-  const N1 = 16, N2 = 8, m = 8, R1 = (N1 * m) / 2, R2 = (N2 * m) / 2, phi = (145 * Math.PI) / 180;
+  const N1 = 14, N2 = 7, m = 192 / 21, R1 = (N1 * m) / 2, R2 = (N2 * m) / 2, phi = (145 * Math.PI) / 180;
   const sx = +(100 + (R1 + R2) * Math.cos(phi)).toFixed(2), sy = +(100 + (R1 + R2) * Math.sin(phi)).toFixed(2);
   const RR = 82, C = 2 * Math.PI * RR, end = -Math.PI / 2 + p * 2 * Math.PI;
   const g1 = gearSq(N1, m, phi), g2 = gearSq(N2, m, phi + Math.PI + Math.PI / N2);
@@ -443,8 +443,8 @@ function rotor(p) {
   const at = (cx, cy, r, attrs) => `<circle cx="${cx}" cy="${cy}" r="${r}" ${attrs}/>`;
   return `<svg class="rotor" viewBox="-20 -14 234 234" role="img" aria-label="Avance de carrera ${Math.round(p * 100)}%">
   <defs>
-    <radialGradient id="chr1" cx="0" cy="0" r="${R1 + 0.85 * m}" gradientUnits="userSpaceOnUse"><stop offset=".55" stop-color="#aeb4bc"/><stop offset=".72" stop-color="#d6dade"/><stop offset=".79" stop-color="#f4f6f8"/><stop offset=".86" stop-color="#c4c9d0"/><stop offset=".95" stop-color="#9ba2ab"/><stop offset="1" stop-color="#7d848d"/></radialGradient>
-    <radialGradient id="chr2" cx="0" cy="0" r="${R2 + 0.85 * m}" gradientUnits="userSpaceOnUse"><stop offset=".45" stop-color="#a7adb5"/><stop offset=".6" stop-color="#e9ecef"/><stop offset=".72" stop-color="#c0c6cd"/><stop offset=".9" stop-color="#959ca5"/><stop offset="1" stop-color="#767d86"/></radialGradient>
+    <radialGradient id="chr1" cx="0" cy="0" r="${(R1 + 0.65 * m).toFixed(1)}" gradientUnits="userSpaceOnUse"><stop offset=".55" stop-color="#aeb4bc"/><stop offset=".72" stop-color="#d6dade"/><stop offset=".79" stop-color="#f4f6f8"/><stop offset=".86" stop-color="#c4c9d0"/><stop offset=".95" stop-color="#9ba2ab"/><stop offset="1" stop-color="#7d848d"/></radialGradient>
+    <radialGradient id="chr2" cx="0" cy="0" r="${(R2 + 0.65 * m).toFixed(1)}" gradientUnits="userSpaceOnUse"><stop offset=".45" stop-color="#a7adb5"/><stop offset=".6" stop-color="#e9ecef"/><stop offset=".72" stop-color="#c0c6cd"/><stop offset=".9" stop-color="#959ca5"/><stop offset="1" stop-color="#767d86"/></radialGradient>
     <radialGradient id="ringc" cx="100" cy="100" r="47" gradientUnits="userSpaceOnUse"><stop offset=".76" stop-color="#8d949d"/><stop offset=".83" stop-color="#eef1f4"/><stop offset=".9" stop-color="#bcc2c9"/><stop offset="1" stop-color="#8a919a"/></radialGradient>
     <linearGradient id="shine" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".38"/></linearGradient>
     <linearGradient id="lip" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#a3a9b1"/><stop offset="1" stop-color="#2f3339"/></linearGradient>
@@ -465,7 +465,7 @@ function rotor(p) {
   ${gear("spin", "", 100, 100, g1, "chr1")}
   ${at(100, 100, 54, 'fill="url(#shine)"')}${at(100, 100, 51.5, 'fill="none" stroke="url(#lipi)" stroke-width="2"')}
   ${at(100, 100, 42, 'fill="none" stroke="url(#ringc)" stroke-width="10"')}${at(100, 100, 47, 'fill="none" stroke="url(#lip)" stroke-width="1.3"')}
-  ${layer("spin", "", 100, 100, 0, 0, bolts(8, 42, 2.3))}
+  ${layer("spin", "", 100, 100, 0, 0, bolts(7, 42, 2.3))}
   <circle cx="100" cy="100" r="35.2" fill="url(#hubg)" stroke="url(#lipi)" stroke-width="3"/>
   <circle cx="100" cy="100" r="33" fill="url(#hubg)"/>
   <g clip-path="url(#hubc)">
