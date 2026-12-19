@@ -409,21 +409,73 @@ function gearPath(cx, cy, n, ro, ri) {
   }
   return "M" + pts.map((q) => q[0].toFixed(1) + " " + q[1].toFixed(1)).join("L") + "Z";
 }
+// Engranaje con dientes de perfil evolvente (como uno real), centrado en (0,0).
+// N dientes, módulo m; o = giro inicial en radianes (para que los dientes de dos engranajes encajen).
+function gearInv(N, m, o = 0) {
+  const Rp = (N * m) / 2, Ra = Rp + m, Rf = Rp - 1.25 * m, rb = Rp * Math.cos(Math.PI / 9);
+  const inv = (a) => Math.tan(a) - a, invP = inv(Math.PI / 9);
+  const half = (r) => Math.PI / (2 * N) + invP - (r > rb ? inv(Math.acos(rb / r)) : 0);
+  const P = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
+  const pts = [], step = (2 * Math.PI) / N, r0 = Math.max(Rf, rb);
+  for (let i = 0; i < N; i++) {
+    const c = o + i * step;
+    pts.push(P(Rf, c - half(r0) - 0.04 * step));
+    for (let k = 0; k <= 6; k++) { const r = r0 + ((Ra - r0) * k) / 6; pts.push(P(r, c - half(r))); }
+    pts.push(P(Ra, c));
+    for (let k = 6; k >= 0; k--) { const r = r0 + ((Ra - r0) * k) / 6; pts.push(P(r, c + half(r))); }
+    pts.push(P(Rf, c + half(r0) + 0.04 * step));
+    const g0 = c + half(r0) + 0.04 * step, g1 = c + step - half(r0) - 0.04 * step;
+    for (let k = 1; k < 4; k++) pts.push(P(Rf, g0 + ((g1 - g0) * k) / 4));
+  }
+  return "M" + pts.map((q) => q[0].toFixed(2) + " " + q[1].toFixed(2)).join("L") + "Z";
+}
+// Avance de carrera: anillo de progreso con dos engranajes que encajan y una fábrica en el centro.
 function rotor(p) {
-  const C = 2 * Math.PI * 92;
-  const holes = [0, 1, 2, 3, 4, 5].map((k) => { const a = ((k * 60 + 30) * Math.PI) / 180; return `<circle cx="${(100 + 44 * Math.cos(a)).toFixed(1)}" cy="${(100 + 44 * Math.sin(a)).toFixed(1)}" r="10"/>`; }).join("");
-  return `<svg class="rotor" viewBox="-14 -14 228 228" role="img" aria-label="Avance de carrera ${Math.round(p * 100)}%">
-  <defs><radialGradient id="steel" cx="38%" cy="32%" r="80%"><stop offset="0" stop-color="#eef0f3"/><stop offset=".5" stop-color="#9aa0a8"/><stop offset="1" stop-color="#454a52"/></radialGradient>
-  <radialGradient id="hubg" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#3a3e46"/><stop offset="1" stop-color="#121418"/></radialGradient>
-  <linearGradient id="redg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4cb8e8"/><stop offset="1" stop-color="#0c5272"/></linearGradient></defs>
-  <circle cx="100" cy="100" r="92" fill="none" stroke="#24272c" stroke-width="9"/>
-  ${p > 0 ? `<circle cx="100" cy="100" r="92" fill="none" stroke="#1b84b0" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 100 100)"/>` : ""}
-  <g class="spin"><path d="${gearPath(100, 100, 14, 82, 70)}" fill="url(#steel)" stroke="#2b2f35" stroke-width="1.5" stroke-linejoin="round"/>
-  <circle cx="100" cy="100" r="62" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="3"/>
-  <g fill="#15171b">${holes}</g></g>
-  <circle cx="100" cy="100" r="29" fill="url(#hubg)" stroke="#5c6068" stroke-width="2"/>
-  <path d="M84 114V100l8 5v-5l8 5v-5l8 5V88h5v26Z" fill="#f4f5f7"/><rect x="88" y="107" width="4" height="4" fill="#15171b"/><rect x="96" y="107" width="4" height="4" fill="#15171b"/><rect x="104" y="107" width="4" height="4" fill="#15171b"/>
-  <g transform="rotate(${(p * 360).toFixed(1)} 100 100)"><g class="spin2"><path d="${gearPath(100, 8, 9, 17, 12)}" fill="url(#redg)" stroke="#6cc5ee" stroke-width="1" stroke-linejoin="round"/><circle cx="100" cy="8" r="5" fill="#15171b"/></g></g></svg>`;
+  const N1 = 24, N2 = 10, m = 5.4, R1 = (N1 * m) / 2, R2 = (N2 * m) / 2, phi = (145 * Math.PI) / 180;
+  const sx = 100 + (R1 + R2) * Math.cos(phi), sy = 100 + (R1 + R2) * Math.sin(phi);
+  const RR = 80, C = 2 * Math.PI * RR, end = -Math.PI / 2 + p * 2 * Math.PI;
+  // Rayos curvos del engranaje grande (entre la corona y el centro).
+  const spokes = [0, 1, 2, 3, 4].map((k) => { const a = (k * 72 + 18) * Math.PI / 180, b = a + 0.62; const q = (r, x) => `${(r * Math.cos(x)).toFixed(1)} ${(r * Math.sin(x)).toFixed(1)}`;
+    return `M${q(37, a)}L${q(50, a + 0.08)}A50 50 0 0 1 ${q(50, b - 0.08)}L${q(37, b)}A37 37 0 0 0 ${q(37, a)}Z`; }).join("");
+  const holes2 = [0, 1, 2, 3].map((k) => { const a = (k * 90 + 45) * Math.PI / 180; return `<circle cx="${(13 * Math.cos(a)).toFixed(1)}" cy="${(13 * Math.sin(a)).toFixed(1)}" r="3.6"/>`; }).join("");
+  return `<svg class="rotor" viewBox="-18 -14 232 232" role="img" aria-label="Avance de carrera ${Math.round(p * 100)}%">
+  <defs>
+    <radialGradient id="steel" cx="0" cy="0" r="72" gradientUnits="userSpaceOnUse"><stop offset=".5" stop-color="#c3c8cf"/><stop offset=".8" stop-color="#9aa1aa"/><stop offset=".9" stop-color="#d9dde2"/><stop offset="1" stop-color="#6f767f"/></radialGradient>
+    <radialGradient id="steel2" cx="0" cy="0" r="33" gradientUnits="userSpaceOnUse"><stop offset=".3" stop-color="#5fc3ec"/><stop offset=".75" stop-color="#1b84b0"/><stop offset=".86" stop-color="#7fd0f2"/><stop offset="1" stop-color="#0c5272"/></radialGradient>
+    <radialGradient id="web" cx="0" cy="0" r="52" gradientUnits="userSpaceOnUse"><stop offset=".65" stop-color="#7b828b"/><stop offset=".95" stop-color="#a9afb7"/><stop offset="1" stop-color="#5f656e"/></radialGradient>
+    <linearGradient id="hubg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c3037"/><stop offset="1" stop-color="#121418"/></linearGradient>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f5f7"/><stop offset="1" stop-color="#aab0b8"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fdcff"/><stop offset="1" stop-color="#1b84b0"/></linearGradient>
+    <clipPath id="hubc"><circle cx="100" cy="100" r="33"/></clipPath>
+  </defs>
+  <circle cx="100" cy="100" r="${RR}" fill="none" stroke="#24272c" stroke-width="8"/>
+  ${p > 0 ? `<circle cx="100" cy="100" r="${RR}" fill="none" stroke="#1b84b0" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 100 100)"/>
+  <circle cx="${(100 + RR * Math.cos(end)).toFixed(1)}" cy="${(100 + RR * Math.sin(end)).toFixed(1)}" r="5.5" fill="#dff4fd" stroke="#1b84b0" stroke-width="3"/>` : ""}
+  <g class="spin"><g transform="translate(100 100)">
+    <path d="${gearInv(N1, m, phi)}" fill="url(#steel)" stroke="#3d4249" stroke-width="1.2" stroke-linejoin="round"/>
+    <circle r="55" fill="none" stroke="rgba(0,0,0,.3)" stroke-width="2"/><circle r="52" fill="url(#web)"/>
+    <path d="${spokes}" fill="#121418" stroke="rgba(0,0,0,.5)" stroke-width="1.4"/>
+    <circle r="51" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="1"/>
+    <g fill="#5d636c">${[0, 1, 2, 3, 4].map((k) => { const a = k * 72 * Math.PI / 180; return `<circle cx="${(43.5 * Math.cos(a)).toFixed(1)}" cy="${(43.5 * Math.sin(a)).toFixed(1)}" r="1.6"/>`; }).join("")}</g>
+  </g></g>
+  <g class="spin2" style="transform-origin:${sx.toFixed(2)}px ${sy.toFixed(2)}px"><g transform="translate(${sx.toFixed(2)} ${sy.toFixed(2)})">
+    <path d="${gearInv(N2, m, phi + Math.PI + Math.PI / N2)}" fill="url(#steel2)" stroke="#0b4c68" stroke-width="1.2" stroke-linejoin="round"/>
+    <circle r="18" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="1.6"/><g fill="#0b3d55">${holes2}</g>
+    <circle r="6.5" fill="#15171b" stroke="#7fd0f2" stroke-width="1.4"/><path d="M-1.6 -6.5h3.2v3h-3.2Z" fill="#7fd0f2"/>
+  </g></g>
+  <circle cx="100" cy="100" r="35" fill="url(#hubg)" stroke="#6b717a" stroke-width="2.2"/>
+  <circle cx="100" cy="100" r="31.5" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="1"/>
+  <g clip-path="url(#hubc)">
+    <g class="smoke" fill="#c9ccd1"><circle cx="86" cy="79" r="2.6"/><circle cx="89" cy="74.5" r="3.4"/><circle cx="93.5" cy="71" r="2.6"/></g>
+    <path d="M82.5 114V82.5h6V114Z" fill="url(#wall)"/><rect x="81.7" y="80.6" width="7.6" height="2.6" rx=".8" fill="#e6e8eb"/><rect x="82.5" y="88" width="6" height="2" fill="#1b84b0"/>
+    <path d="M88.5 114V97.5L95 91v6.5L101.5 91v6.5L108 91v6.5h4.5V114Z" fill="url(#wall)"/>
+    <path d="M95 91v6.5l-4.8 0ZM101.5 91v6.5h-4.8ZM108 91v6.5h-4.8Z" fill="url(#glass)" opacity=".95"/>
+    <g fill="#1d3f50"><rect x="90.5" y="101" width="4" height="4.6" rx=".6"/><rect x="96.5" y="101" width="4" height="4.6" rx=".6"/><rect x="102.5" y="101" width="4" height="4.6" rx=".6"/></g>
+    <g fill="#4cb8e8" opacity=".9"><rect x="90.5" y="101" width="4" height="2" rx=".5"/><rect x="102.5" y="101" width="4" height="2" rx=".5"/></g>
+    <path d="M112.5 114v-12.5h8V114Z" fill="#c9ced5"/><path d="M111.8 101.8l4.6-3.2 4.6 3.2Z" fill="#e6e8eb"/><rect x="114.6" y="107" width="3.8" height="7" rx=".6" fill="#1b84b0"/>
+    <rect x="78" y="114" width="44" height="2.4" rx="1.2" fill="#6b717a"/>
+  </g>
+</svg>`;
 }
 const wm = () => `<svg class="wm" viewBox="0 0 100 100" aria-hidden="true"><path d="${gearPath(50, 50, 12, 48, 40)}"/><circle cx="50" cy="50" r="16" fill="#121418"/></svg>`;
 function scene() {
@@ -1672,7 +1724,7 @@ async function sapi(method, data) {
   return d;
 }
 const myCarrera = () => (PLAN ? `${PLAN.carrera} · ${PLAN.plan}` : "");
-const SOCV = new Set(["companeros", "usuario", "perfil"]);
+const SOCV = new Set(["companeros", "usuario", "perfil", "solicitudes"]);
 function socSet(d) {
   if (!d || !d.me) return;
   SOC.d = d; drawBell();
@@ -1767,7 +1819,8 @@ function nrow(x) {
 }
 function drawNtf() {
   const el = $("#ntf"), L = SOC.d ? SOC.d.nt : [];
-  el.innerHTML = `<div class="ntfh"><b>Notificaciones</b><a href="#companeros" class="lnk2">Compañeros</a></div>
+  const nri = SOC.d ? SOC.d.ri.length : 0;
+  el.innerHTML = `<div class="ntfh"><b>Notificaciones</b>${nri ? `<a href="#solicitudes" class="lnk2">Solicitudes (${nri})</a>` : `<a href="#companeros" class="lnk2">Compañeros</a>`}</div>
   ${!SOC.d ? `<p class="ntf0">Cargando…</p>` : L.length ? `<div class="ntfl">${L.map(nrow).join("")}</div>` : `<p class="ntf0">${I("bell", 30, 1.6)}<b>No tenés notificaciones</b>Acá te avisamos cuando alguien quiera seguirte, empiece a seguirte o acepte tu solicitud.</p>`}`;
 }
 async function openNtf() {
@@ -1809,15 +1862,30 @@ function vCompaneros() {
   ${P.length ? P.map((p) => { const nh = hidOf(p).length; return `<div class="spr"><button class="ln" data-act="spub" data-p="${p.id}" role="switch" aria-checked="${!!p.pub}"><span class="spn">${pbadge(p, " sm")}<span>${esc(p.n)}<small>${p.pub ? (nh ? `Pública: oculta para ${nh} seguidor${nh > 1 ? "es" : ""}` : "Pública: la ven todos tus seguidores") : "Privada: solo la ves vos"}</small></span></span><i class="sw${p.pub ? " on" : ""}"></i></button>${p.pub ? `<button class="swho" data-act="swho" data-p="${p.id}">${I("users", 15, 2)} Elegir quién la ve</button>` : ""}</div>`; }).join("")
     : `<p class="hint">Todavía no tenés planificaciones. Creá una en <a href="#agenda">Próximos</a> y elegí acá si la querés mostrar.</p>`}
   <p class="hint">Tus seguidores ven las públicas completas: calendario, temario, tareas hechas y notas. Las privadas no las ve nadie más.</p></section>`;
-  const tabs = [["ri", "Solicitudes", d.ri.length], ["fg", "Seguidos", d.fg.length], ["fr", "Seguidores", d.fr.length]].filter(([k]) => k !== "ri" || d.ri.length);
-  const T = SOC.tab && (SOC.tab !== "ri" || d.ri.length) ? SOC.tab : d.ri.length ? "ri" : "fg";
-  const L = T === "ri" ? d.ri.map((c) => urow(c, `<button class="fbtn" data-act="sacc" data-u="${esc(c.u)}"${SOC.busy.has(c.u) ? " disabled" : ""}>Confirmar</button><button class="fbtn on" data-act="srej" data-u="${esc(c.u)}">Eliminar</button>`))
-    : T === "fg" ? d.fg.map((c) => urow(c, followBtn(c)))
+  const tabs = [["fg", "Seguidos", d.fg.length], ["fr", "Seguidores", d.fr.length]];
+  const T = SOC.tab === "fr" ? "fr" : "fg";
+  const L = T === "fg" ? d.fg.map((c) => urow(c, followBtn(c)))
       : d.fr.map((c) => urow(c, `${stU(c.u).fg ? "" : followBtn(c)}<button class="fbtn on" data-act="srmask" data-u="${esc(c.u)}" data-n="${esc(c.n)}">Eliminar</button>`));
-  const empty = T === "fg" ? "Todavía no seguís a nadie. Buscá a tus compañeros por nombre o pediles su link." : T === "fr" ? "Todavía no te sigue nadie. Mandales tu link de invitación." : "";
+  const empty = T === "fg" ? "Todavía no seguís a nadie. Buscá a tus compañeros por nombre o pediles su link." : "Todavía no te sigue nadie. Mandales tu link de invitación.";
+  const nri = d.ri.length, nro = (d.ros || []).length;
+  const solic = `<a class="card ssol${nri ? " hot" : ""}" href="#solicitudes">${I("user", 22, 1.9)}<span class="nm">Solicitudes de seguimiento<small>${nri ? `${nri} persona${nri > 1 ? "s quieren" : " quiere"} seguirte` : "No tenés solicitudes pendientes"}${nro ? ` · ${nro} enviada${nro > 1 ? "s" : ""}` : ""}</small></span>${nri ? `<b class="ssn">${nri}</b>` : ""}${I("chev", 18, 2)}</a>`;
   const lists = `<div class="ctabs stabs" style="grid-template-columns:repeat(${tabs.length},minmax(0,1fr))" role="tablist">${tabs.map(([k, l, n]) => `<a href="#companeros" data-act="stab" data-t="${k}" role="tab" class="${T === k ? "on" : ""}"><b>${l}</b><small>${n}</small></a>`).join("")}</div>
   <section class="card ulist">${L.length ? L.join("") : `<p class="hint">${empty}</p>`}</section>`;
-  return `<h1 class="ttl">Compañeros</h1><div class="cgrid"><div>${search}${lists}</div><div>${meCard}${invite}${mine}</div></div>`;
+  return `<h1 class="ttl">Compañeros</h1><div class="cgrid"><div>${solic}${search}${lists}</div><div>${meCard}${invite}${mine}</div></div>`;
+}
+
+// Todas las solicitudes: las que te mandaron (para aceptar o eliminar) y las que mandaste vos.
+function vSolicitudes() {
+  const d = SOC.d, back = `<a class="sback" href="#companeros">${I("left", 18, 2)} Compañeros</a>`;
+  if (!d) { socLoad(); return `${back}<div class="loading sm">Cargando…</div>`; }
+  const ros = d.ros || [];
+  return `${back}<h1 class="ttl">Solicitudes</h1>
+  <div class="sec"><h2>Recibidas</h2><small class="mute">${d.ri.length}</small></div>
+  <section class="card ulist">${d.ri.length ? d.ri.map((c) => urow(c, `<button class="fbtn" data-act="sacc" data-u="${esc(c.u)}"${SOC.busy.has(c.u) ? " disabled" : ""}>Confirmar</button><button class="fbtn on" data-act="srej" data-u="${esc(c.u)}">Eliminar</button>`)).join("")
+    : `<p class="hint">No tenés solicitudes pendientes. Cuando alguien te busque y te pida seguirte, va a aparecer acá y en la campanita.</p>`}</section>
+  <div class="sec"><h2>Enviadas</h2><small class="mute">${ros.length}</small></div>
+  <section class="card ulist">${ros.length ? ros.map((c) => urow(c, followBtn(c))).join("") : `<p class="hint">No tenés solicitudes esperando respuesta.</p>`}</section>
+  <p class="hint">Las personas que te siguen con tu link de invitación no necesitan solicitud: quedan aceptadas directo.</p>`;
 }
 
 /* perfil de otra persona y sus planificaciones públicas */
@@ -1962,7 +2030,7 @@ function setHid(pid, hid) {
 }
 
 const VIEWS = { inicio: [vInicio, "home", "Inicio"], plan: [vPlan, "plan", "Mi carrera"], agenda: [vAgenda, "cal", "Próximos"], companeros: [vCompaneros, "users", "Compañeros"], perfil: [vPerfil, "user", "Perfil"] };
-const SUB = { ingles: [vIngles, "plan"], optativas: [vOpt, "plan"], estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"], compartir: [vShare, "inicio"], usuario: [vUsuario, "companeros"] };
+const SUB = { ingles: [vIngles, "plan"], optativas: [vOpt, "plan"], estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"], compartir: [vShare, "inicio"], usuario: [vUsuario, "companeros"], solicitudes: [vSolicitudes, "companeros"] };
 const WIDE = new Set(["inicio", "plan", "ingles", "optativas", "agenda", "companeros", "usuario"]);
 
 function render(keepFocus) {
@@ -2022,8 +2090,7 @@ function route() {
     SOC.vu = u || ""; SOC.vp = p || null; view = "usuario";
     if (u) loadProf(u);
   } else view = VIEWS[h] || SUB[h] ? h : "inicio";
-  if (view === "companeros" || view === "usuario") socLoad();
-  if (view === "companeros" && SHOWN !== "companeros") SOC.tab = "";
+  if (view === "companeros" || view === "usuario" || view === "solicitudes") socLoad();
   if (view !== "importar" && IMP && IMP.st !== "busy") IMP = null;
   if (document.body.classList.contains("pdfv")) closePdf();
   closeSheet(); SHOWN = null; render(); window.scrollTo(0, 0);
@@ -2533,10 +2600,30 @@ addEventListener("scroll", () => { tip.style.opacity = 0; }, { passive: true });
 /* ---------- arranque ---------- */
 // Link de invitación: se guarda para seguir a esa persona apenas entre (aunque primero tenga que crear la cuenta).
 if (location.hash.startsWith("#seguir/")) { try { localStorage.setItem("miplan:inv", location.hash.slice(8)); } catch { /* sin almacenamiento */ } }
+// Sesión: la librería guarda el acceso en cookies "de sesión", que el celular borra al cerrar la app
+// (por eso pedía ingresar cada vez). La sesión también queda guardada en el dispositivo; desde ahí
+// se vuelven a crear las cookies, y se guardan por 60 días, hasta que el usuario cierre sesión.
+const AUTH_AGE = 60 * 24 * 3600;
+function keepSession() {
+  try {
+    const raw = localStorage.getItem("gotrue.user");
+    if (!raw) return;
+    const t = (JSON.parse(raw) || {}).token;
+    if (!t || !t.access_token) return;
+    const opt = `; path=/; max-age=${AUTH_AGE}; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`;
+    document.cookie = "nf_jwt=" + encodeURIComponent(t.access_token) + opt;
+    if (t.refresh_token) document.cookie = "nf_refresh=" + encodeURIComponent(t.refresh_token) + opt;
+  } catch { /* sin almacenamiento: queda la sesión normal */ }
+}
 async function start() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
-  onAuthChange((ev) => { if (ev === "logout" && USER) { USER = null; AUTH.mode = "login"; renderAuth(); } });
+  keepSession();
+  try { await refreshSession(); keepSession(); } catch { /* sigue con el token guardado */ }
+  onAuthChange((ev) => {
+    if (ev === "logout") { if (USER) { USER = null; AUTH.mode = "login"; renderAuth(); } return; }
+    keepSession();
+  });
 
   try {
     const res = await handleAuthCallback();

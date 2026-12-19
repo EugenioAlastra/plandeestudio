@@ -47,6 +47,29 @@ async function indexSet(st, u, n) {
   if (n) idx[u] = n; else delete idx[u];
   await st.setJSON("idx", idx);
 }
+// Suma al buscador a todos los que tienen cuenta, aunque todavía no hayan abierto Compañeros
+// (se toma el nombre de su perfil guardado). Se repasa como mucho cada 10 minutos.
+const PLAN_TXT = { 2004: "Plan 110", 2023: "Plan 2023" };
+async function fillIndex(st) {
+  const meta = await get(st, "idxm", { t: 0 });
+  if (Date.now() - meta.t < 10 * 60 * 1000) return;
+  await st.setJSON("idxm", { t: Date.now() });
+  const ps = P(), { blobs } = await ps.list({ prefix: "u/" });
+  const idx = await get(st, "idx", {});
+  let ch = false;
+  await Promise.all(blobs.map(async ({ key }) => {
+    const id = key.slice(2);
+    if (!UID.test(id)) return;
+    const pf = await get(st, `pf/${id}`, null);
+    if (pf && pf.n) { if (idx[id] !== pf.n) { idx[id] = pf.n; ch = true; } return; }
+    const d = await get(ps, key, null), pr = (d && d.perfil) || {};
+    const n = str(pr.nombre, 80).trim();
+    if (!n) return;
+    await st.setJSON(`pf/${id}`, { ...(pf || {}), n, c: PLAN_TXT[pr.plan] ? `Ingeniería Industrial · ${PLAN_TXT[pr.plan]}` : "" });
+    idx[id] = n; ch = true;
+  }));
+  if (ch) await st.setJSON("idx", idx);
+}
 // Relación de "yo" con "u": sigo, pedí seguir, me sigue, me pidió seguir.
 const stateOf = (r, u) => ({ fg: r.fg.includes(u), ro: r.ro.includes(u), fr: r.fr.includes(u), ri: r.ri.includes(u) });
 
@@ -68,11 +91,11 @@ async function publicPlans(u, viewer) {
 async function me(st, u, user) {
   const [pf, r, nt] = await Promise.all([get(st, `pf/${u}`, null), relOf(st, u), get(st, `nt/${u}`, { l: [], seen: 0 })]);
   const ids = [...new Set([...(nt.l || []).map((x) => x.u)])];
-  const [fr, fg, ri, who] = await Promise.all([cards(st, r.fr), cards(st, r.fg), cards(st, r.ri), cards(st, ids)]);
+  const [fr, fg, ri, ros, who] = await Promise.all([cards(st, r.fr), cards(st, r.fg), cards(st, r.ri), cards(st, r.ro), cards(st, ids)]);
   const W = Object.fromEntries(who.map((x) => [x.u, x]));
   return {
     me: { u, n: (pf && pf.n) || "", c: (pf && pf.c) || "", ph: (pf && pf.ph) || 0, inv: (pf && pf.inv) || "", email: user.email || "" },
-    fr, fg, ri, ro: r.ro,
+    fr, fg, ri, ro: r.ro, ros,
     nt: (nt.l || []).map((x) => ({ ...x, who: W[x.u] })), seen: nt.seen || 0,
   };
 }
@@ -98,6 +121,7 @@ export default async (req) => {
       const s = norm(q.get("q")).slice(0, 60);
       if (s.length < 2) return json({ l: [] });
       const words = s.split(" ");
+      try { await fillIndex(st); } catch { /* se busca con lo que ya está en el índice */ }
       const idx = await get(st, "idx", {});
       const hits = Object.entries(idx).filter(([id, n]) => id !== u && words.every((w) => norm(n).includes(w)))
         .map(([id, n]) => ({ id, rank: norm(n).startsWith(s) ? 0 : norm(n).split(" ").some((w) => w.startsWith(words[0])) ? 1 : 2, n }))
