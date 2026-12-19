@@ -412,29 +412,44 @@ function gearPath(cx, cy, n, ro, ri) {
 // Engranaje de dientes rectos y casi cuadrados, centrado en (0,0). Las medidas (flancos de 6°, cabeza 0,8 m,
 // pie 1,25 m y dientes al 82 % del paso) se verificaron simulando el giro: los dos engranajes nunca se pisan.
 // N dientes, módulo m; o = giro inicial en radianes (para que los dientes de dos engranajes encajen).
+// Engranaje de dientes trapezoidales (flancos rectos). Medidas verificadas para que dos ruedas acopladas no se pisen.
 function gearSq(N, m, o = 0) {
-  const Rp = (N * m) / 2, Ra = Rp + 0.8 * m, Rf = Rp - 1.25 * m, t = Math.tan((6 * Math.PI) / 180);
-  const half = (r) => ((0.82 * Math.PI * m) / 4 + (Rp - r) * t) / r;
+  const Rp = (N * m) / 2, Ra = Rp + 0.85 * m, Rf = Rp - 1.15 * m, t = Math.tan((16 * Math.PI) / 180);
+  const half = (r) => ((0.76 * Math.PI * m) / 4 + (Rp - r) * t) / r;
   const P = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
   const pts = [], step = (2 * Math.PI) / N;
   for (let i = 0; i < N; i++) {
     const c = o + i * step;
     pts.push(P(Rf, c - half(Rf)), P(Ra, c - half(Ra)), P(Ra, c + half(Ra)), P(Rf, c + half(Rf)));
     const g0 = c + half(Rf), g1 = c + step - half(Rf);
-    for (let k = 1; k < 3; k++) pts.push(P(Rf, g0 + ((g1 - g0) * k) / 3));
+    for (let k = 1; k < 4; k++) pts.push(P(Rf, g0 + ((g1 - g0) * k) / 4));
   }
   return "M" + pts.map((q) => q[0].toFixed(2) + " " + q[1].toFixed(2)).join("L") + "Z";
 }
-// Avance de carrera: anillo de progreso y dos engranajes acoplados (giran juntos), con una fábrica en el centro.
+// Avance de carrera: anillo de progreso y dos engranajes cromados acoplados, con una fábrica en el centro.
+// El relieve sale de copias desplazadas (luz arriba a la izquierda, espesor abajo a la derecha) que giran juntas.
 function rotor(p) {
-  const N1 = 22, N2 = 10, m = 6, R1 = (N1 * m) / 2, R2 = (N2 * m) / 2, phi = (145 * Math.PI) / 180;
-  const sx = 100 + (R1 + R2) * Math.cos(phi), sy = 100 + (R1 + R2) * Math.sin(phi);
+  const N1 = 16, N2 = 8, m = 8, R1 = (N1 * m) / 2, R2 = (N2 * m) / 2, phi = (145 * Math.PI) / 180;
+  const sx = +(100 + (R1 + R2) * Math.cos(phi)).toFixed(2), sy = +(100 + (R1 + R2) * Math.sin(phi)).toFixed(2);
   const RR = 82, C = 2 * Math.PI * RR, end = -Math.PI / 2 + p * 2 * Math.PI;
-  const ring = (n, r, rad) => Array.from({ length: n }, (_, k) => { const a = ((k * 360) / n + 180 / n) * Math.PI / 180; return `<circle cx="${(r * Math.cos(a)).toFixed(1)}" cy="${(r * Math.sin(a)).toFixed(1)}" r="${rad}"/>`; }).join("");
+  const g1 = gearSq(N1, m, phi), g2 = gearSq(N2, m, phi + Math.PI + Math.PI / N2);
+  const o2 = `style="transform-origin:${sx}px ${sy}px"`;
+  const layer = (cls, org, cx, cy, dx, dy, inner) => `<g transform="translate(${dx} ${dy})"><g class="${cls}" ${org}><g transform="translate(${cx} ${cy})">${inner}</g></g></g>`;
+  const gear = (cls, org, cx, cy, d, face, extra) =>
+    layer(cls, org, cx, cy, 2.4, 3.4, `<path d="${d}" fill="#0b0c0f"/>`) +
+    layer(cls, org, cx, cy, -1.3, -1.5, `<path d="${d}" fill="#fbfcfd"/>`) +
+    layer(cls, org, cx, cy, 0, 0, `<path d="${d}" fill="url(#${face})" stroke="rgba(40,44,50,.55)" stroke-width=".8" stroke-linejoin="round"/>${extra || ""}`);
+  const bolts = (n, r, rad) => Array.from({ length: n }, (_, k) => { const a = (k * 2 * Math.PI) / n + Math.PI / n; return `<circle cx="${(r * Math.cos(a)).toFixed(1)}" cy="${(r * Math.sin(a)).toFixed(1)}" r="${rad}" fill="url(#bolt)" stroke="#3a3f46" stroke-width=".7"/>`; }).join("");
+  const at = (cx, cy, r, attrs) => `<circle cx="${cx}" cy="${cy}" r="${r}" ${attrs}/>`;
   return `<svg class="rotor" viewBox="-20 -14 234 234" role="img" aria-label="Avance de carrera ${Math.round(p * 100)}%">
   <defs>
-    <radialGradient id="steel" cx="0" cy="0" r="74" gradientUnits="userSpaceOnUse"><stop offset=".45" stop-color="#d4d8dd"/><stop offset=".82" stop-color="#9aa0a8"/><stop offset="1" stop-color="#5b6169"/></radialGradient>
-    <radialGradient id="steel2" cx="0" cy="0" r="36" gradientUnits="userSpaceOnUse"><stop offset=".35" stop-color="#a9afb7"/><stop offset=".8" stop-color="#6f767f"/><stop offset="1" stop-color="#40454c"/></radialGradient>
+    <radialGradient id="chr1" cx="0" cy="0" r="${R1 + 0.85 * m}" gradientUnits="userSpaceOnUse"><stop offset=".55" stop-color="#aeb4bc"/><stop offset=".72" stop-color="#d6dade"/><stop offset=".79" stop-color="#f4f6f8"/><stop offset=".86" stop-color="#c4c9d0"/><stop offset=".95" stop-color="#9ba2ab"/><stop offset="1" stop-color="#7d848d"/></radialGradient>
+    <radialGradient id="chr2" cx="0" cy="0" r="${R2 + 0.85 * m}" gradientUnits="userSpaceOnUse"><stop offset=".45" stop-color="#a7adb5"/><stop offset=".6" stop-color="#e9ecef"/><stop offset=".72" stop-color="#c0c6cd"/><stop offset=".9" stop-color="#959ca5"/><stop offset="1" stop-color="#767d86"/></radialGradient>
+    <radialGradient id="ringc" cx="100" cy="100" r="47" gradientUnits="userSpaceOnUse"><stop offset=".76" stop-color="#8d949d"/><stop offset=".83" stop-color="#eef1f4"/><stop offset=".9" stop-color="#bcc2c9"/><stop offset="1" stop-color="#8a919a"/></radialGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".38"/></linearGradient>
+    <linearGradient id="lip" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#a3a9b1"/><stop offset="1" stop-color="#2f3339"/></linearGradient>
+    <linearGradient id="lipi" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2f3339"/><stop offset=".5" stop-color="#8b929a"/><stop offset="1" stop-color="#f4f6f8"/></linearGradient>
+    <radialGradient id="bolt" cx=".35" cy=".35" r=".75"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#b4bac1"/><stop offset="1" stop-color="#5d636b"/></radialGradient>
     <linearGradient id="hubg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c3037"/><stop offset="1" stop-color="#121418"/></linearGradient>
     <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f5f7"/><stop offset="1" stop-color="#aab0b8"/></linearGradient>
     <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fdcff"/><stop offset="1" stop-color="#1b84b0"/></linearGradient>
@@ -443,17 +458,16 @@ function rotor(p) {
   <circle cx="100" cy="100" r="${RR}" fill="none" stroke="#24272c" stroke-width="8"/>
   ${p > 0 ? `<circle cx="100" cy="100" r="${RR}" fill="none" stroke="#1b84b0" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 100 100)"/>
   <circle cx="${(100 + RR * Math.cos(end)).toFixed(1)}" cy="${(100 + RR * Math.sin(end)).toFixed(1)}" r="5" fill="#dff4fd" stroke="#1b84b0" stroke-width="3"/>` : ""}
-  <g class="spin"><g transform="translate(100 100)">
-    <path d="${gearSq(N1, m, phi)}" fill="url(#steel)" stroke="#2b2f35" stroke-width="1.5" stroke-linejoin="round"/>
-    <circle r="${(R1 - 1.25 * m - 5).toFixed(1)}" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="3"/>
-    <g fill="#15171b">${ring(6, 45, 7.5)}</g>
-  </g></g>
-  <g class="spin2" style="transform-origin:${sx.toFixed(2)}px ${sy.toFixed(2)}px"><g transform="translate(${sx.toFixed(2)} ${sy.toFixed(2)})">
-    <path d="${gearSq(N2, m, phi + Math.PI + Math.PI / N2)}" fill="url(#steel2)" stroke="#2b2f35" stroke-width="1.5" stroke-linejoin="round"/>
-    <circle r="15.5" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="2"/><g fill="#15171b">${ring(4, 13, 3.4)}</g>
-    <circle r="6.5" fill="#15171b" stroke="#5c6068" stroke-width="1.5"/>
-  </g></g>
-  <circle cx="100" cy="100" r="33" fill="url(#hubg)" stroke="#5c6068" stroke-width="2"/>
+  ${gear("spin2", o2, sx, sy, g2, "chr2")}
+  ${at(sx, sy, 21.5, 'fill="url(#shine)"')}${at(sx, sy, 18.5, 'fill="none" stroke="url(#lipi)" stroke-width="1.6"')}
+  ${layer("spin2", o2, sx, sy, 0, 0, bolts(4, 14.5, 1.9))}
+  ${at(sx, sy, 10, 'fill="#121418" stroke="url(#lip)" stroke-width="2.6"')}${at(sx, sy, 5, 'fill="url(#bolt)" stroke="#2f3339" stroke-width=".8"')}
+  ${gear("spin", "", 100, 100, g1, "chr1")}
+  ${at(100, 100, 54, 'fill="url(#shine)"')}${at(100, 100, 51.5, 'fill="none" stroke="url(#lipi)" stroke-width="2"')}
+  ${at(100, 100, 42, 'fill="none" stroke="url(#ringc)" stroke-width="10"')}${at(100, 100, 47, 'fill="none" stroke="url(#lip)" stroke-width="1.3"')}
+  ${layer("spin", "", 100, 100, 0, 0, bolts(8, 42, 2.3))}
+  <circle cx="100" cy="100" r="35.2" fill="url(#hubg)" stroke="url(#lipi)" stroke-width="3"/>
+  <circle cx="100" cy="100" r="33" fill="url(#hubg)"/>
   <g clip-path="url(#hubc)">
     <g class="smoke" fill="#c9ccd1"><circle cx="86" cy="80" r="2.4"/><circle cx="89" cy="75.5" r="3.1"/><circle cx="93.5" cy="72" r="2.4"/></g>
     <path d="M83 113V83.5h5.5V113Z" fill="url(#wall)"/><rect x="82.2" y="81.6" width="7.1" height="2.4" rx=".8" fill="#e6e8eb"/><rect x="83" y="88.5" width="5.5" height="1.9" fill="#1b84b0"/>
