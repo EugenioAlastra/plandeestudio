@@ -36,6 +36,10 @@ También se busca a cualquiera por nombre y se le manda una solicitud, que tiene
 o privada; las públicas las ven todos los seguidores (calendario, temario, tareas y notas, solo lectura), salvo a los que
 el dueño se la oculte. La campanita (arriba a la derecha) avisa solicitudes, seguidores nuevos y solicitudes aceptadas.
 Foto de perfil opcional. Servidor en `netlify/functions/social.mjs` (`/api/social`, Netlify Blobs "social").
+Cualquier planificación que puedas ver de otra persona se puede copiar (mismas fechas o corrida a otro día de inicio;
+las tareas y etapas arrancan sin tachar). Grupos de estudio: entre personas que se siguen mutuamente, por invitación que
+se acepta, para una o varias materias. Los miembros ven el avance de cada uno en esas materias (preparación, tareas, TPs,
+etapas de cada tema y últimas tareas hechas) aunque la planificación sea privada.
 
 Compartir: imágenes de avance, materia aprobada, logros y lo que falta (historia 9:16, cuadrada 1:1 y horizontal 16:9),
 sin marcas ni enlaces.

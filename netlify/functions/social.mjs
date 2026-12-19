@@ -27,17 +27,18 @@ async function card(st, u) {
 }
 const cards = (st, ids) => Promise.all(ids.map((u) => card(st, u)));
 
-async function notify(st, to, k, from) {
+async function notify(st, to, k, from, extra) {
   const d = await get(st, `nt/${to}`, { l: [], seen: 0 });
-  d.l = (d.l || []).filter((x) => !(x.k === k && x.u === from));
-  d.l.unshift({ i: rnd(6), k, u: from, t: Date.now() });
+  const g = extra && extra.g;
+  d.l = (d.l || []).filter((x) => !(x.k === k && x.u === from && (x.g || "") === (g || "")));
+  d.l.unshift({ i: rnd(6), k, u: from, t: Date.now(), ...(extra || {}) });
   if (d.l.length > MAXN) d.l.length = MAXN;
   await st.setJSON(`nt/${to}`, d);
 }
-async function unnotify(st, to, k, from) {
+async function unnotify(st, to, k, from, g) {
   const d = await get(st, `nt/${to}`, null);
   if (!d) return;
-  const l = (d.l || []).filter((x) => !(x.k === k && x.u === from));
+  const l = (d.l || []).filter((x) => !(x.k === k && (from == null || x.u === from) && (g == null || x.g === g)));
   if (l.length !== d.l.length) { d.l = l; await st.setJSON(`nt/${to}`, d); }
 }
 // Índice para buscar por nombre: { id: nombre }.
@@ -108,11 +109,152 @@ async function me(st, u, user) {
   const ids = [...new Set([...(nt.l || []).map((x) => x.u)])];
   const [fr, fg, ri, ros, who] = await Promise.all([cards(st, r.fr), cards(st, r.fg), cards(st, r.ri), cards(st, r.ro), cards(st, ids)]);
   const W = Object.fromEntries(who.map((x) => [x.u, x]));
+  const G = await myGroups(st, u);
   return {
+    gr: G.gr, gi: G.gi,
     me: { u, n: (pf && pf.n) || "", c: (pf && pf.c) || "", ph: (pf && pf.ph) || 0, inv: (pf && pf.inv) || "", email: user.email || "" },
     fr, fg, ri, ro: r.ro, ros,
     nt: (nt.l || []).map((x) => ({ ...x, who: W[x.u] })), seen: nt.seen || 0,
   };
+}
+
+
+/* ---------- grupos de estudio ----------
+   gr/{id}: { n, mats: [{ c, n }], own, mem: [uid], inv: [uid], t }
+   ug/{uid}: { g: [id de grupos], gi: [id de invitaciones] }
+   Los miembros ven, de cada uno, las planificaciones de las materias del grupo (aunque sean privadas). */
+const GID = /^g[a-z0-9]{8}$/;
+const MAXG = 30, MAXM = 30, MAXMATS = 6;
+const ugOf = async (st, u) => { const d = await get(st, `ug/${u}`, {}); return { g: d.g || [], gi: d.gi || [] }; };
+const grOf = async (st, id) => (GID.test(id || "") ? await get(st, `gr/${id}`, null) : null);
+function cleanMats(l) {
+  if (!Array.isArray(l)) return [];
+  const out = [], seen = new Set();
+  for (const x of l) {
+    if (!x || typeof x !== "object") continue;
+    const n = str(x.n, 60).trim(), c = typeof x.c === "string" && /^(\d{5}|23-\d{2})$/.test(x.c) ? x.c : "";
+    const k = c || norm(n);
+    if (!n || seen.has(k)) continue;
+    seen.add(k); out.push(c ? { c, n } : { n });
+    if (out.length >= MAXMATS) break;
+  }
+  return out;
+}
+const matches = (p, mats) => mats.some((m) => (m.c && p.c === m.c) || norm(p.n) === norm(m.n));
+// Resumen para listas.
+async function gsum(st, id, g) {
+  const mem = await cards(st, g.mem.slice(0, 8));
+  return { id, n: g.n, mats: g.mats, own: g.own, mem, nmem: g.mem.length };
+}
+async function myGroups(st, u) {
+  const ug = await ugOf(st, u);
+  const load = (ids) => Promise.all(ids.map(async (id) => { const g = await grOf(st, id); return g ? gsum(st, id, g) : null; }));
+  const [gr, gi] = await Promise.all([load(ug.g), load(ug.gi)]);
+  return { gr: gr.filter(Boolean), gi: gi.filter(Boolean) };
+}
+// Lo que se ve de cada miembro: sus planificaciones de las materias del grupo y los días de esas planificaciones.
+async function memberPlans(u, mats) {
+  const d = await get(P(), `u/${u}`, null);
+  const pp = {}, pd = {};
+  if (!d) return { pp, pd };
+  for (const [id, p] of Object.entries(d.pp || {})) {
+    if (!p || p.del || !matches(p, mats)) continue;
+    const { hid, pub, ...rest } = p;
+    pp[id] = rest;
+  }
+  for (const [id, e] of Object.entries(d.pd || {})) if (e && !e.del && e.p && pp[e.p]) pd[id] = e;
+  return { pp, pd };
+}
+async function groupGet(st, u, id) {
+  const g = await grOf(st, id);
+  if (!g) return json({ error: "Este grupo ya no existe." }, 404);
+  const isMem = g.mem.includes(u), isInv = g.inv.includes(u);
+  if (!isMem && !isInv) return json({ error: "No sos parte de este grupo." }, 403);
+  const base = { id, n: g.n, mats: g.mats, own: g.own, me: u, invited: !isMem };
+  if (!isMem) return json({ ...base, mem: await cards(st, g.mem), inv: [] });
+  const [mem, inv] = await Promise.all([
+    Promise.all(g.mem.map(async (m) => ({ ...(await card(st, m)), ...(await memberPlans(m, g.mats)) }))),
+    cards(st, g.inv),
+  ]);
+  return json({ ...base, mem, inv });
+}
+async function groupPost(st, u, op, b) {
+  const r = await relOf(st, u);
+  const mutual = (x) => r.fr.includes(x) && r.fg.includes(x);
+  const invite = async (g, id, list) => {
+    let n = 0;
+    for (const x of list) {
+      if (!UID.test(x) || x === u || g.mem.includes(x) || g.inv.includes(x) || !mutual(x)) continue;
+      if (g.mem.length + g.inv.length >= MAXM) break;
+      const ug = await ugOf(st, x);
+      if (!ug.gi.includes(id)) { ug.gi.unshift(id); ug.gi.length = Math.min(ug.gi.length, 50); await st.setJSON(`ug/${x}`, ug); }
+      g.inv.push(x); n++;
+      await notify(st, x, "gi", u, { g: id, gn: g.n });
+    }
+    return n;
+  };
+  if (op === "gcrear") {
+    const n = str(b.n, 40).trim(), mats = cleanMats(b.mats);
+    if (!n) return json({ error: "Ponele un nombre al grupo." }, 400);
+    if (!mats.length) return json({ error: "Elegí al menos una materia." }, 400);
+    const ug = await ugOf(st, u);
+    if (ug.g.length >= MAXG) return json({ error: "Llegaste al máximo de grupos." }, 400);
+    const id = "g" + rnd(8), g = { n, mats, own: u, mem: [u], inv: [], t: Date.now() };
+    ug.g.unshift(id);
+    await st.setJSON(`ug/${u}`, ug);
+    await invite(g, id, Array.isArray(b.inv) ? b.inv.slice(0, MAXM) : []);
+    await st.setJSON(`gr/${id}`, g);
+    return json({ ok: true, id });
+  }
+  const id = str(b.g, 12), g = await grOf(st, id);
+  if (!g) return json({ error: "Este grupo ya no existe." }, 404);
+  const isMem = g.mem.includes(u);
+  if (op === "ginvitar") {
+    if (!isMem) return json({ error: "No sos parte de este grupo." }, 403);
+    const n = await invite(g, id, Array.isArray(b.inv) ? b.inv.slice(0, MAXM) : []);
+    await st.setJSON(`gr/${id}`, g);
+    return json({ ok: true, n });
+  }
+  if (op === "geditar") {
+    if (g.own !== u) return json({ error: "Solo quien creó el grupo puede cambiarlo." }, 403);
+    const n = str(b.n, 40).trim(), mats = cleanMats(b.mats);
+    if (!n || !mats.length) return json({ error: "El grupo necesita un nombre y al menos una materia." }, 400);
+    g.n = n; g.mats = mats;
+    await st.setJSON(`gr/${id}`, g);
+    return json({ ok: true });
+  }
+  if (op === "gaceptar" || op === "grechazar") {
+    const ug = await ugOf(st, u);
+    rm(ug.gi, id);
+    if (!g.inv.includes(u)) { await st.setJSON(`ug/${u}`, ug); return json({ ok: true }); }
+    rm(g.inv, u);
+    if (op === "gaceptar") {
+      if (!g.mem.includes(u)) g.mem.push(u);
+      if (!ug.g.includes(id)) ug.g.unshift(id);
+      await notify(st, g.own, "gj", u, { g: id, gn: g.n });
+    }
+    await Promise.all([st.setJSON(`ug/${u}`, ug), st.setJSON(`gr/${id}`, g)]);
+    await unnotify(st, u, "gi", null, id);
+    return json({ ok: true });
+  }
+  if (op === "gsalir" || op === "gquitar") {
+    const t = op === "gsalir" ? u : str(b.u, 64);
+    if (op === "gquitar" && g.own !== u) return json({ error: "Solo quien creó el grupo puede sacar a alguien." }, 403);
+    if (!UID.test(t)) return json({ error: "Usuario inválido." }, 400);
+    const ug = await ugOf(st, t);
+    rm(ug.g, id); rm(ug.gi, id); rm(g.mem, t); rm(g.inv, t);
+    await st.setJSON(`ug/${t}`, ug);
+    if (!g.mem.length) {
+      // Sin miembros: se borra y se anulan las invitaciones pendientes.
+      for (const x of g.inv) { const ux = await ugOf(st, x); rm(ux.gi, id); await st.setJSON(`ug/${x}`, ux); await unnotify(st, x, "gi", null, id); }
+      await st.delete(`gr/${id}`);
+      return json({ ok: true, gone: true });
+    }
+    if (g.own === t) g.own = g.mem[0];
+    await st.setJSON(`gr/${id}`, g);
+    return json({ ok: true });
+  }
+  return null;
 }
 
 export default async (req) => {
@@ -156,6 +298,7 @@ export default async (req) => {
       if (can) { out.pp = pl.pp; out.pd = pl.pd; }
       return json(out);
     }
+    if (op === "grupo") return groupGet(st, u, q.get("g"));
     if (op === "inv") {
       const c = q.get("c");
       if (!INV.test(c || "")) return json({ error: "Invitación inválida." }, 404);
@@ -221,6 +364,11 @@ export default async (req) => {
     await Promise.all([st.setJSON(`rel/${u}`, r), st.setJSON(`rel/${t}`, rt)]);
     if (!already) { await unnotify(st, t, "sol", u); await notify(st, t, "inv", u); }
     return json({ u: t, already });
+  }
+
+  if (typeof op === "string" && op[0] === "g") {
+    const res = await groupPost(st, u, op, b);
+    if (res) return res;
   }
 
   const t = str(b.u, 64);

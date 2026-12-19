@@ -41,6 +41,7 @@ const ico = {
   wand: '<path d="m4 20 11-11 2 2L6 22Z"/><path d="M15 3v3M20.5 8.5h-3M18.8 4.7l-2 2M10 4.5l.8 1.6M20 14l-1.6-.6"/>',
   list: '<path d="M10 6h11M10 12h11M10 18h11"/><path d="m3 6 1.5 1.5L7.5 4.5M3 12l1.5 1.5 3-3M3 18l1.5 1.5 3-3"/>',
   bell: '<path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9Z"/><path d="M10 19a2 2 0 0 0 4 0"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.6 3.6-5.5 6.5-5.5s5.5 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.8.7 3 2.4 3.5 5.2"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
   link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
@@ -1711,7 +1712,7 @@ function vPerfil() {
 
 /* ---------- compañeros: seguidores, invitaciones, búsqueda y notificaciones ---------- */
 // SOC.d: lo que devuelve el servidor (mi perfil, seguidores, seguidos, solicitudes y notificaciones).
-const SOC = { d: null, q: "", res: null, qid: 0, qt: null, prof: {}, pl: new Set(), busy: new Set(), pn: false, seen0: 0, synced: false, tab: "", vu: "", vp: null, loading: false };
+const SOC = { d: null, q: "", res: null, qid: 0, qt: null, prof: {}, pl: new Set(), busy: new Set(), pn: false, seen0: 0, synced: false, tab: "", vu: "", vp: null, loading: false, gp: {}, vg: "", gu: "", gpid: "", gm: 0 };
 let RO = null; // planificación de otra persona que se está mirando (solo lectura): { u, doc }
 async function sapi(method, data) {
   try { await refreshSession(); } catch { /* sigue con el token actual */ }
@@ -1726,7 +1727,7 @@ async function sapi(method, data) {
   return d;
 }
 const myCarrera = () => (PLAN ? `${PLAN.carrera} · ${PLAN.plan}` : "");
-const SOCV = new Set(["companeros", "usuario", "perfil", "solicitudes"]);
+const SOCV = new Set(["companeros", "usuario", "perfil", "solicitudes", "grupo"]);
 function socSet(d) {
   if (!d || !d.me) return;
   SOC.d = d; drawBell();
@@ -1817,6 +1818,11 @@ function nrow(x) {
     else txt = "te mandó una solicitud para seguirte.";
   } else if (x.k === "inv") { txt = "empezó a seguirte con tu invitación."; act = followBtn(c); }
   else if (x.k === "ok") txt = "aceptó tu solicitud. Ya podés ver sus planificaciones públicas.";
+  else if (x.k === "gi") {
+    const pend = SOC.d && (SOC.d.gi || []).some((g) => g.id === x.g);
+    txt = `te invitó al grupo de estudio <a href="#g/${esc(x.g)}"><b>${esc(x.gn || "")}</b></a>.`;
+    if (pend) act = `<button class="fbtn" data-act="gacc" data-g="${esc(x.g)}"${SOC.busy.has(x.g) ? " disabled" : ""}>Unirme</button><button class="fbtn on" data-act="grej" data-g="${esc(x.g)}">Rechazar</button>`;
+  } else if (x.k === "gj") txt = `se unió a tu grupo <a href="#g/${esc(x.g)}"><b>${esc(x.gn || "")}</b></a>.`;
   return `<div class="nrow${x.t > SOC.seen0 ? " new" : ""}"><a href="#u/${esc(c.u)}">${sav(c)}</a><span class="ntx"><a href="#u/${esc(c.u)}"><b>${esc(c.n)}</b></a> ${txt} <small>${ago(x.t)}</small></span>${act ? `<span class="nact">${act}</span>` : ""}</div>`;
 }
 function drawNtf() {
@@ -1873,7 +1879,7 @@ function vCompaneros() {
   const solic = `<a class="card ssol${nri ? " hot" : ""}" href="#solicitudes">${I("user", 22, 1.9)}<span class="nm">Solicitudes de seguimiento<small>${nri ? `${nri} persona${nri > 1 ? "s quieren" : " quiere"} seguirte` : "No tenés solicitudes pendientes"}${nro ? ` · ${nro} enviada${nro > 1 ? "s" : ""}` : ""}</small></span>${nri ? `<b class="ssn">${nri}</b>` : ""}${I("chev", 18, 2)}</a>`;
   const lists = `<div class="ctabs stabs" style="grid-template-columns:repeat(${tabs.length},minmax(0,1fr))" role="tablist">${tabs.map(([k, l, n]) => `<a href="#companeros" data-act="stab" data-t="${k}" role="tab" class="${T === k ? "on" : ""}"><b>${l}</b><small>${n}</small></a>`).join("")}</div>
   <section class="card ulist">${L.length ? L.join("") : `<p class="hint">${empty}</p>`}</section>`;
-  return `<h1 class="ttl">Compañeros</h1><div class="cgrid"><div>${solic}${search}${lists}</div><div>${meCard}${invite}${mine}</div></div>`;
+  return `<h1 class="ttl">Compañeros</h1><div class="cgrid"><div>${solic}${search}${groupsCard()}${lists}</div><div>${meCard}${invite}${mine}</div></div>`;
 }
 
 // Todas las solicitudes: las que te mandaron (para aceptar o eliminar) y las que mandaste vos.
@@ -1885,6 +1891,7 @@ function vSolicitudes() {
   <div class="sec"><h2>Recibidas</h2><small class="mute">${d.ri.length}</small></div>
   <section class="card ulist">${d.ri.length ? d.ri.map((c) => urow(c, `<button class="fbtn" data-act="sacc" data-u="${esc(c.u)}"${SOC.busy.has(c.u) ? " disabled" : ""}>Confirmar</button><button class="fbtn on" data-act="srej" data-u="${esc(c.u)}">Eliminar</button>`)).join("")
     : `<p class="hint">No tenés solicitudes pendientes. Cuando alguien te busque y te pida seguirte, va a aparecer acá y en la campanita.</p>`}</section>
+  ${(d.gi || []).length ? `<div class="sec"><h2>Invitaciones a grupos</h2><small class="mute">${d.gi.length}</small></div><section class="card ulist">${d.gi.map(ginvRow).join("")}</section>` : ""}
   <div class="sec"><h2>Enviadas</h2><small class="mute">${ros.length}</small></div>
   <section class="card ulist">${ros.length ? ros.map((c) => urow(c, followBtn(c))).join("") : `<p class="hint">No tenés solicitudes esperando respuesta.</p>`}</section>
   <p class="hint">Las personas que te siguen con tu link de invitación no necesitan solicitud: quedan aceptadas directo.</p>`;
@@ -1911,7 +1918,7 @@ function vUsuario() {
   if (SOC.vp && pr.can) {
     const p = withDoc(fdoc, () => projOf(SOC.vp));
     if (p) {
-      RO = { u, doc: fdoc };
+      RO = { u, doc: fdoc, vp: p.id };
       return `<a class="sback" href="#u/${esc(u)}">${I("left", 18, 2)} ${pr.self ? "Mi perfil" : esc(pr.n)}</a>${withDoc(fdoc, () => roProj(p, pr))}`;
     }
   }
@@ -1938,7 +1945,7 @@ function roProj(p, who) {
     : d < 0 ? `<div class="bigcd"><b>${I("check", 40, 2)}</b><span>El ${esc(kl(p))} fue el ${esc(fdate(ex.e.f))}</span></div>`
       : `<div class="bigcd${d <= 3 ? " hot" : ""}"><b>${d}</b><span>${d === 0 ? `¡Hoy es el ${esc(kl(p))}!` : `día${d === 1 ? "" : "s"} para el ${esc(kl(p))}`}</span><small>${esc(flarga(ex.e.f))}</small></div>`;
   const tiles = ["es", "pr", "tp", "re", "ev", "de"].map((k) => `<div class="ptile" style="--c:${DT[k].c}"><b>${s.rem[k] || 0}</b><span>${DT[k].n}</span><small>${s.tot[k] ? `de ${s.tot[k]} en total` : "sin pintar"}</small></div>`).join("");
-  const hero = `<section class="card phero" style="--pc:${pcol(p)}"><div class="phtop">${pbadge(p, " lg")}<div class="pht"><h2>${esc(p.n)}</h2><small>${esc(who.n)} · ${esc(p.k)}${tday ? ` · Hoy le toca: <b style="color:${DT[tday.e.k].c}">${DT[tday.e.k].n.toLowerCase()}</b>` : ""}</small></div></div>
+  const hero = `<section class="card phero" style="--pc:${pcol(p)}"><div class="phtop">${pbadge(p, " lg")}<div class="pht"><h2>${esc(p.n)}</h2><small>${esc(who.n)} · ${esc(p.k)}${tday ? ` · Hoy le toca: <b style="color:${DT[tday.e.k].c}">${DT[tday.e.k].n.toLowerCase()}</b>` : ""}</small></div>${who.self ? "" : `<button class="btn sm ghost rocp" data-act="rocopy" data-p="${p.id}">${I("copy", 16, 2)} Copiar</button>`}</div>
   <div class="phgrid">${cd}<div class="phr">
     <div class="plv"><span class="lvb"><small>Nivel</small><b>${lv.l}</b></span><span class="lvt"><b>${esc(lv.n)}</b>${bar(lv.p)}<small>${lv.xp} XP</small></span></div>
     <div class="pprog"><div class="pph"><span>Preparación</span><b>${Math.round(s.prep * 100)}%</b></div>${bar(s.prep)}<small>${s.tm.length ? `${s.sb} de ${s.tm.length * 4} etapas del temario` : "Sin temario cargado"}</small></div>
@@ -1958,7 +1965,7 @@ function roMonth(p) {
   return `<div class="sec"><h2>Día por día · ${MES[m - 1]} ${y}</h2></div><section class="card rodays">${L.length ? L.map((x) => `<div class="rod${x.e.f === hoyS() ? " hoy" : ""}"><div class="rodh"><b>${esc(flarga(x.e.f))}</b>${dpill(x.e.k)}</div>${roTasks(x)}</div>`).join("") : `<p class="hint">No hay días planificados en este mes.</p>`}</section>`;
 }
 function roDay(f) {
-  const L = withDoc(RO.doc, () => pdAll().filter((x) => x.e.f === f && (!SOC.vp || x.e.p === SOC.vp || (!x.e.p && x.e.k === "de"))));
+  const L = withDoc(RO.doc, () => pdAll().filter((x) => x.e.f === f && (!RO.vp || x.e.p === RO.vp || (!x.e.p && x.e.k === "de"))));
   openSheet(`<h3>${esc(flarga(f))}</h3><div class="code">${esc(rel(f))}</div>${L.length ? L.map((x) => `<div class="rod"><div class="rodh">${dpill(x.e.k)}</div>${roTasks(x)}</div>`).join("") : `<p class="hint">Este día no tiene nada planificado.</p>`}
   <div class="sbtn"><button class="btn" data-act="close">Cerrar</button></div>`);
 }
@@ -1970,7 +1977,227 @@ function roAct(a, b) {
     else { const [y, m] = PL.m.split("-").map(Number); PL.m = iso(new Date(y, m - 1 + d, 1)).slice(0, 7); }
     render(true);
   } else if (a === "pday") roDay(b.dataset.day);
-  else if (a === "psel") location.hash = `#u/${RO.u}/${b.dataset.p}`;
+  else if (a === "psel") location.hash = `${RO.base || "#u/" + RO.u}/${b.dataset.p}`;
+  else if (a === "rocopy") openCopy(b.dataset.p);
+}
+
+/* ---------- copiar la planificación de otra persona ---------- */
+let CP = null; // { doc, pid, n, first, last, nd, mode, f }
+const addF = (f, n) => { const d = parseD(f); return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
+function openCopy(pid) {
+  const doc = RO && RO.doc, p = doc && doc.pp && doc.pp[pid];
+  if (!p) return;
+  const L = Object.values(doc.pd || {}).filter((e) => e && !e.del && e.p === pid && e.f).map((e) => e.f).sort();
+  CP = { doc, pid, n: p.n, first: L[0] || "", last: L[L.length - 1] || "", nd: L.length, mode: "same", f: hoyS() };
+  drawCopy();
+}
+const cpDelta = () => (CP.mode === "shift" && CP.first && /^\d{4}-\d{2}-\d{2}$/.test(CP.f) ? Math.round((parseD(CP.f) - parseD(CP.first)) / 864e5) : 0);
+const cpRange = () => { const d = cpDelta(); return `Va a quedar del <b>${esc(fdate(addF(CP.first, d)))}</b> al <b>${esc(fdate(addF(CP.last, d)))}</b>.`; };
+function drawCopy() {
+  const c = CP;
+  openSheet(`<h3>Copiar ${esc(c.n)}</h3><p class="lead">Se agrega a tus planificaciones una copia exacta: el mismo temario, los mismos días pintados, tareas y notas. Las tareas y etapas arrancan sin tachar, así marcás tu propio avance. No le avisamos a nadie.</p>
+  ${c.nd ? `<span class="lbl">Fechas</span><div class="cpm">
+    <button class="cpo${c.mode === "same" ? " on" : ""}" data-act="cpmode" data-m="same">${I("cal", 20, 2)}<span><b>Mismas fechas</b><small>Del ${esc(fdate(c.first))} al ${esc(fdate(c.last))}</small></span></button>
+    <button class="cpo${c.mode === "shift" ? " on" : ""}" data-act="cpmode" data-m="shift">${I("arr", 20, 2)}<span><b>Empezar otro día</b><small>Corre todo el calendario</small></span></button></div>
+    ${c.mode === "shift" ? `<label class="lbl" for="cpf">¿Qué día arrancás?</label><input class="inp" id="cpf" type="date" value="${esc(c.f)}"><p class="hint" id="cph">${cpRange()}</p>` : ""}`
+    : `<p class="hint">Esta planificación todavía no tiene días pintados: se copia el temario.</p>`}
+  <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="cpgo">${I("copy", 18, 2)} Copiar</button></div>`);
+}
+function doCopy() {
+  const c = CP;
+  if (!c) return;
+  const inp = $("#cpf");
+  if (inp) c.f = inp.value;
+  const delta = cpDelta(), src = c.doc.pp[c.pid], id = "p" + tid();
+  const used = new Set(projs().map((p) => p.col || 0)), sc = src.col || 0;
+  const it = allItems().find((i) => (src.c && i.c === src.c) || nmOf(i).toLowerCase() === String(src.n).toLowerCase());
+  const e = { n: src.n, ab: src.ab, col: used.has(sc) ? ([...PCOL.keys()].find((i) => !used.has(i)) ?? sc) : sc, k: src.k, cr: Date.now() };
+  if (it) e.c = it.c;
+  if (src.tm) e.tm = src.tm.map((t) => ({ i: t.i, x: t.x, b: 0 }));
+  const list = [["pp", id, e]];
+  for (const d of Object.values(c.doc.pd || {})) {
+    if (!d || d.del || d.p !== c.pid || !d.f) continue;
+    const f = delta ? addF(d.f, delta) : d.f, n = { p: id, f, k: d.k };
+    if (d.nt) n.nt = d.nt;
+    if (d.ts) n.ts = d.ts.map((t) => { const o = { i: t.i, x: t.x, ok: false }; if (t.a) o.a = true; if (t.tp) { o.tp = t.tp; o.st = t.st || 0; } return o; });
+    list.push(["pd", dayId(id, f), n]);
+  }
+  closeSheet();
+  PL.p = id; PL.tab = "plan"; savePL();
+  if (location.hash !== "#agenda") location.hash = "#agenda";
+  SHOWN = null;
+  setColl(list, `Copiaste ${src.n} a tus planificaciones`, false);
+  window.scrollTo(0, 0);
+}
+
+/* ---------- grupos de estudio ---------- */
+const nrm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const matKey = (m) => m.c || nrm(m.n);
+const matOk = (p, m) => (m.c && p.c === m.c) || nrm(p.n) === nrm(m.n);
+const mutuals = () => { const d = SOC.d; if (!d) return []; const f = new Set(d.fr.map((x) => x.u)); return d.fg.filter((x) => f.has(x.u)); };
+const first1 = (n) => esc(String(n || "").split(" ")[0]);
+async function loadGroup(id, quiet) {
+  const k = "g:" + id;
+  if (!id || SOC.pl.has(k)) return;
+  SOC.pl.add(k);
+  try { SOC.gp[id] = await sapi("GET", { op: "grupo", g: id }); }
+  catch (e) { if (e.auth) { SOC.pl.delete(k); syncErr(e); return; } SOC.gp[id] = { err: e.message }; }
+  SOC.pl.delete(k);
+  if (!quiet && view === "grupo" && SOC.vg === id && !$("#ov").classList.contains("open")) render(true);
+}
+const gMatsTxt = (g) => g.mats.map((m) => m.n).join(" · ");
+function groupsCard() {
+  const d = SOC.d, gr = d.gr || [], gi = d.gi || [];
+  const row = (g) => `<a class="grow" href="#g/${g.id}"><span class="gav">${g.mem.slice(0, 3).map((c) => sav(c)).join("")}</span><span class="nm">${esc(g.n)}<small>${esc(gMatsTxt(g))} · ${g.nmem} miembro${g.nmem > 1 ? "s" : ""}</small></span>${I("chev", 18, 2)}</a>`;
+  return `<div class="sec"><h2>Grupos de estudio</h2><button data-act="gnew">+ Crear grupo</button></div>
+  ${gi.length ? `<section class="card ulist ginv">${gi.map(ginvRow).join("")}</section>` : ""}
+  <section class="card glist">${gr.length ? gr.map(row).join("") : `<div class="g0">${I("users", 28, 1.7)}<p>Armá un grupo con compañeros que se siguen mutuamente. Van a ver el avance de cada uno en las materias del grupo: qué temas estudió, practicó o repasó, qué TPs y tareas ya hizo.</p><button class="btn sm" data-act="gnew">Crear un grupo</button></div>`}</section>`;
+}
+const ginvRow = (g) => `<div class="urow"><a class="uin" href="#g/${g.id}"><span class="sav gi">${I("users", 18, 2)}</span><span class="nm">${esc(g.n)}<small>Te invitaron · ${esc(gMatsTxt(g))}</small></span></a><span class="uact"><button class="fbtn" data-act="gacc" data-g="${g.id}"${SOC.busy.has(g.id) ? " disabled" : ""}>Unirme</button><button class="fbtn on" data-act="grej" data-g="${g.id}">Rechazar</button></span></div>`;
+
+// Crear o editar un grupo.
+let GE = null; // { id, n, mats, inv: Set, isNew, rest }
+function openGE(id) {
+  const g = id && SOC.gp[id];
+  GE = g && !g.err ? { id, n: g.n, mats: g.mats.slice(), inv: new Set(), isNew: false } : { id: "", n: "", mats: [], inv: new Set(), isNew: true };
+  drawGE(true);
+}
+function readGE() { const el = $("#gen"); if (el && GE) GE.n = el.value; }
+function drawGE(first) {
+  const st = sh.scrollTop;
+  if (!first) readGE();
+  const sel = new Set(GE.mats.map(matKey)), seen = new Set(), mine = [], rest = [];
+  for (const p of projs()) { const m = { c: p.c || "", n: p.n }, k = matKey(m); if (!seen.has(k)) { seen.add(k); mine.push(m); } }
+  for (const i of allItems()) { const m = { c: i.c, n: nmOf(i) }, k = matKey(m); if (!seen.has(k)) { seen.add(k); rest.push(m); } }
+  rest.sort((a, b) => a.n.localeCompare(b.n));
+  GE.rest = rest;
+  const full = GE.mats.length >= 6, g = GE.id ? SOC.gp[GE.id] : null;
+  const mu = mutuals();
+  openSheet(`<h3>${GE.isNew ? "Nuevo grupo de estudio" : "Editar grupo"}</h3>
+  <label class="lbl" for="gen">Nombre del grupo</label><input class="inp" id="gen" maxlength="40" value="${esc(GE.n)}" placeholder="Ej: Física II · Mesa de julio" autocomplete="off">
+  <span class="lbl">Materias del grupo <small class="src">hasta 6</small></span>
+  <div class="gmats">${GE.mats.map((m, i) => `<span class="gmat">${esc(m.n)}<button data-act="gmdel" data-i="${i}" aria-label="Quitar ${esc(m.n)}">×</button></span>`).join("") || `<small class="mute">Elegí al menos una materia.</small>`}</div>
+  ${full ? "" : `${mine.some((m) => !sel.has(matKey(m))) ? `<div class="kchips gpick">${mine.filter((m) => !sel.has(matKey(m))).map((m) => `<button data-act="gmadd" data-c="${esc(m.c)}" data-n="${esc(m.n)}">+ ${esc(m.n)}</button>`).join("")}</div>` : ""}
+  <select class="inp" id="gesel"><option value="">${mine.length ? "Otra materia de la carrera…" : "Elegí una materia de la carrera…"}</option>${rest.map((m, i) => (sel.has(matKey(m)) ? "" : `<option value="${i}">${esc(m.n)}</option>`)).join("")}</select>`}
+  <p class="hint">Cada miembro comparte con el grupo sus planificaciones de estas materias, aunque sean privadas.</p>
+  ${GE.isNew ? `<span class="lbl">Invitar <small class="src">personas que se siguen mutuamente con vos</small></span>
+  ${mu.length ? `<section class="set wholist">${mu.map((c) => { const on = GE.inv.has(c.u); return `<button class="ln" data-act="getog" data-u="${esc(c.u)}" role="switch" aria-checked="${on}"><span class="spn">${sav(c)}<span>${esc(c.n)}<small>${on ? "Le llega la invitación" : "Sin invitar"}</small></span></span><i class="sw${on ? " on" : ""}"></i></button>`; }).join("")}</section>`
+    : `<p class="hint">Todavía no tenés seguidores mutuos (personas que seguís y que te siguen). Podés crear el grupo igual e invitar después.</p>`}`
+  : g && g.mem.length > 1 ? `<span class="lbl">Miembros</span><section class="set wholist">${g.mem.filter((c) => c.u !== g.me).map((c) => `<div class="ln"><span class="spn">${sav(c)}<span>${esc(c.n)}</span></span><button class="fbtn on" data-act="gkick" data-u="${esc(c.u)}" data-n="${esc(c.n)}">Sacar</button></div>`).join("")}</section>` : ""}
+  <div class="err" id="geerr"></div>
+  <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="gesave">${GE.isNew ? "Crear grupo" : "Guardar"}</button></div>`);
+  if (!first) sh.scrollTop = st;
+}
+async function saveGE() {
+  readGE();
+  const err = $("#geerr"), n = GE.n.trim();
+  if (!n) { err.textContent = "Ponele un nombre al grupo."; return; }
+  if (!GE.mats.length) { err.textContent = "Elegí al menos una materia."; return; }
+  const btn = $('[data-act="gesave"]'); if (btn) btn.disabled = true;
+  try {
+    const mats = GE.mats.map((m) => (m.c ? { c: m.c, n: m.n } : { n: m.n }));
+    if (GE.isNew) {
+      const r = await sapi("POST", { op: "gcrear", n, mats, inv: [...GE.inv] });
+      closeSheet(); await socLoad(); location.hash = "#g/" + r.id;
+      toast(GE && GE.inv && GE.inv.size ? "Grupo creado. Les mandamos la invitación." : "Grupo creado");
+    } else {
+      const id = GE.id;
+      await sapi("POST", { op: "geditar", g: id, n, mats });
+      closeSheet(); await Promise.all([socLoad(), loadGroup(id, true)]); render(true); toast("Grupo guardado");
+    }
+  } catch (e) { if (e.auth) { syncErr(e); return; } if (err) err.textContent = e.message; if (btn) btn.disabled = false; }
+}
+// Invitar a más personas a un grupo.
+let GI = null; // { id, sel: Set }
+function openGI() { GI = { id: SOC.vg, sel: new Set() }; drawGI(true); }
+function drawGI(first) {
+  const st = sh.scrollTop, g = SOC.gp[GI.id];
+  if (!g || g.err) { closeSheet(); return; }
+  const inside = new Set([...g.mem.map((c) => c.u), ...g.inv.map((c) => c.u)]), mu = mutuals().filter((c) => !inside.has(c.u));
+  openSheet(`<h3>Invitar a ${esc(g.n)}</h3>
+  ${mu.length ? `<p class="lead">Solo podés invitar a personas que seguís y que te siguen. Les llega una notificación y entran si aceptan.</p><section class="set wholist">${mu.map((c) => { const on = GI.sel.has(c.u); return `<button class="ln" data-act="gitog" data-u="${esc(c.u)}" role="switch" aria-checked="${on}"><span class="spn">${sav(c)}<span>${esc(c.n)}<small>${on ? "Le llega la invitación" : "Sin invitar"}</small></span></span><i class="sw${on ? " on" : ""}"></i></button>`; }).join("")}</section>`
+    : `<p class="lead">No hay más seguidores mutuos para invitar. Para sumar a alguien, primero tienen que seguirse los dos.</p>`}
+  <div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button>${mu.length ? `<button class="btn" data-act="gisend"${GI.sel.size ? "" : " disabled"}>Invitar${GI.sel.size ? ` (${GI.sel.size})` : ""}</button>` : ""}</div>`);
+  if (!first) sh.scrollTop = st;
+}
+async function gAct(op, g, msg, after) {
+  if (SOC.busy.has(g)) return;
+  SOC.busy.add(g); render(true); if (SOC.pn) drawNtf();
+  try {
+    const r = await sapi("POST", { op, g });
+    if (after) after(r);
+    await socLoad();
+    if (SOC.gp[g] && !(r && r.gone)) await loadGroup(g, true);
+    if (msg) toast(msg);
+  } catch (e) { if (e.auth) { syncErr(e); return; } toast(e.message); }
+  finally { SOC.busy.delete(g); render(true); if (SOC.pn) drawNtf(); }
+}
+// La planificación de cada miembro para una materia: la del próximo examen (o la más nueva).
+function memPlan(m, mat) {
+  const doc = friendDoc(m), h = hoyS();
+  return withDoc(doc, () => {
+    const L = projs().filter((p) => matOk(p, mat)).map((p) => ({ p, ex: examOf(p.id) }));
+    L.sort((a, b) => { const ua = a.ex && a.ex.e.f >= h, ub = b.ex && b.ex.e.f >= h; return ua !== ub ? (ua ? -1 : 1) : ua ? a.ex.e.f.localeCompare(b.ex.e.f) : (b.p.cr || b.p.t) - (a.p.cr || a.p.t); });
+    const p = L.length ? L[0].p : null;
+    if (!p) return { m, doc, p: null };
+    const s = pStats(p);
+    let tpT = 0, tpD = 0;
+    for (const x of s.days) if (x.e.k === "tp") for (const t of x.e.ts || []) { tpT++; if (t.ok) tpD++; }
+    const stg = STG.map((_, j) => (p.tm || []).filter((t) => (t.b || 0) & (1 << j)).length);
+    return { m, doc, p, s, tpT, tpD, stg, n: L.length };
+  });
+}
+function gMember(g, r) {
+  const m = r.m, me = m.u === g.me;
+  const nm = `<span>${esc(m.n)}${me ? ` <span class="tsig">Vos</span>` : ""}</span>`;
+  if (!r.p) return `<div class="gmc"><div class="gmh">${sav(m)}<span class="nm">${nm}<small>Todavía no planificó esta materia</small></span>${me ? `<button class="lnk2" data-act="pnew">Crear</button>` : ""}</div></div>`;
+  const s = r.s, ex = s.ex, d = ex ? dias(ex.e.f) : null, tm = s.tm.length;
+  const sub = `${esc(r.p.k)}${ex ? ` · ${esc(fdate(ex.e.f))}${d >= 0 ? ` · ${d === 0 ? "¡hoy!" : `en ${d} día${d === 1 ? "" : "s"}`}` : ""}` : " · sin fecha de examen"}`;
+  return `<div class="gmc"><div class="gmh">${sav(m)}<span class="nm">${nm}<small>${sub}</small></span><a class="lnk2" href="#g/${g.id}/${esc(m.u)}/${r.p.id}">Ver ${I("chev", 14, 2)}</a></div>
+  <div class="gms"><div><span>Preparación</span><b>${Math.round(s.prep * 100)}%</b>${bar(s.prep)}</div><div><span>Tareas</span><b>${s.td}/${s.tt}</b>${bar(s.tt ? s.td / s.tt : 0)}</div>
+  <div><span>TPs</span><b>${r.tpD}/${r.tpT}</b>${bar(r.tpT ? r.tpD / r.tpT : 0)}</div><div><span>Nivel ${s.lv.l}</span><b class="lvn">${esc(s.lv.n)}</b><small>${s.lv.xp} XP</small></div></div>
+  ${tm ? `<div class="gstg">${STG.map((x, j) => `<span style="--c:${DT[x.k].c}"><b>${r.stg[j]}<small>/${tm}</small></b>${esc(x.n)}</span>`).join("")}</div>` : `<p class="hint">Sin temario cargado.</p>`}</div>`;
+}
+function gTopics(rows) {
+  const R = rows.filter((r) => r.p && r.s.tm.length);
+  if (!R.length) return "";
+  const T = new Map();
+  for (const r of R) for (const t of r.p.tm) { const k = nrm(t.x); if (!T.has(k)) T.set(k, { x: t.x, c: {} }); T.get(k).c[r.m.u] = t.b || 0; }
+  const cell = (b) => `<span class="gsq">${STG.map((x, j) => `<i class="${b & (1 << j) ? "on" : ""}" style="--c:${DT[x.k].c}" title="${esc(x.n)}"></i>`).join("")}</span>`;
+  return `<div class="sec"><h2>Temario</h2><small class="mute">${STG.map((x) => `<b style="color:${DT[x.k].c}">${x.l}</b> ${x.n.toLowerCase()}`).join(" · ")}</small></div>
+  <section class="card gtw"><table class="gtm"><thead><tr><th>Tema</th>${R.map((r) => `<th>${sav(r.m)}<small>${first1(r.m.n)}</small></th>`).join("")}</tr></thead>
+  <tbody>${[...T.values()].map((t) => `<tr><td>${esc(t.x)}</td>${R.map((r) => (t.c[r.m.u] == null ? `<td class="na">—</td>` : `<td>${cell(t.c[r.m.u])}</td>`)).join("")}</tr>`).join("")}</tbody></table></section>`;
+}
+function gActivity(rows) {
+  const A = [];
+  for (const r of rows) if (r.p) for (const x of r.s.days) for (const t of x.e.ts || []) if (t.ok && t.dn) A.push({ m: r.m, x: t.x, dn: t.dn, k: x.e.k });
+  A.sort((a, b) => b.dn.localeCompare(a.dn));
+  if (!A.length) return "";
+  return `<div class="sec"><h2>Últimas tareas hechas</h2></div><section class="card gact">${A.slice(0, 15).map((a) => `<div class="gar">${sav(a.m)}<span><b>${first1(a.m.n)}</b> hizo “${esc(a.x)}” ${dpill(a.k)}<small>${esc(rel(a.dn))}</small></span></div>`).join("")}</section>`;
+}
+function vGrupo() {
+  const id = SOC.vg, g = SOC.gp[id], back = `<a class="sback" href="#companeros">${I("left", 18, 2)} Compañeros</a>`;
+  if (!g) { loadGroup(id); return `${back}<div class="loading sm">Cargando grupo…</div>`; }
+  if (g.err) return `${back}<section class="card slock">${I("warn", 28, 1.8)}<b>No se pudo abrir el grupo</b><small>${esc(g.err)}</small></section>`;
+  if (SOC.gu && SOC.gpid && !g.invited) {
+    const m = g.mem.find((x) => x.u === SOC.gu);
+    if (m) {
+      const doc = friendDoc(m), p = withDoc(doc, () => projOf(SOC.gpid));
+      if (p) { RO = { u: m.u, doc, vp: p.id, base: `#g/${id}/${m.u}` }; return `<a class="sback" href="#g/${id}">${I("left", 18, 2)} ${esc(g.n)}</a>${withDoc(doc, () => roProj(p, { ...m, self: m.u === g.me }))}`; }
+    }
+  }
+  const own = g.own === g.me;
+  const head = `<section class="card ghead"><div class="ghi"><span class="gico">${I("users", 26, 1.8)}</span><div><h1>${esc(g.n)}</h1><small>${g.mem.length} miembro${g.mem.length > 1 ? "s" : ""} · ${esc(gMatsTxt(g))}</small></div></div>
+  <div class="gmem">${g.mem.map((c) => `<a href="#u/${esc(c.u)}" title="${esc(c.n)}">${sav(c)}</a>`).join("")}</div>
+  ${g.invited ? `<div class="gbtns"><button class="btn sm" data-act="gacc" data-g="${id}">Unirme al grupo</button><button class="btn sm ghost" data-act="grej" data-g="${id}">Rechazar</button></div>`
+    : `<div class="gbtns"><button class="btn sm" data-act="ginv">${I("users", 16, 2)} Invitar</button>${own ? `<button class="btn sm ghost" data-act="gedit">Editar</button>` : ""}<button class="btn sm ghost" data-act="gleave">Salir</button></div>`}</section>`;
+  if (g.invited) return back + head + `<p class="hint">Si te unís, los miembros van a ver tus planificaciones de ${esc(gMatsTxt(g))} (aunque sean privadas) y vos vas a ver las de ellos.</p>`;
+  const mi = Math.min(SOC.gm || 0, g.mats.length - 1), mat = g.mats[mi];
+  const tabs = g.mats.length > 1 ? `<div class="pchips">${g.mats.map((m, i) => `<button class="pch${i === mi ? " on" : ""}" data-act="gtab" data-i="${i}">${esc(m.n)}</button>`).join("")}</div>` : "";
+  const rows = g.mem.map((m) => memPlan(m, mat)).sort((a, b) => (b.p ? b.s.prep : -1) - (a.p ? a.s.prep : -1));
+  const pend = g.inv.length ? `<p class="hint">Invitación pendiente: ${g.inv.map((c) => esc(c.n)).join(", ")}.</p>` : "";
+  return `${back}<div class="gwrap">${head}${tabs}<div class="sec"><h2>Avance en ${esc(mat.n)}</h2></div><div class="gmcs">${rows.map((r) => gMember(g, r)).join("")}</div>
+  ${gTopics(rows)}${gActivity(rows)}${pend}</div>`;
 }
 
 /* foto de perfil (cuadrada, chica, en JPEG) */
@@ -2032,8 +2259,8 @@ function setHid(pid, hid) {
 }
 
 const VIEWS = { inicio: [vInicio, "home", "Inicio"], plan: [vPlan, "plan", "Mi carrera"], agenda: [vAgenda, "cal", "Próximos"], companeros: [vCompaneros, "users", "Compañeros"], perfil: [vPerfil, "user", "Perfil"] };
-const SUB = { ingles: [vIngles, "plan"], optativas: [vOpt, "plan"], estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"], compartir: [vShare, "inicio"], usuario: [vUsuario, "companeros"], solicitudes: [vSolicitudes, "companeros"] };
-const WIDE = new Set(["inicio", "plan", "ingles", "optativas", "agenda", "companeros", "usuario"]);
+const SUB = { ingles: [vIngles, "plan"], optativas: [vOpt, "plan"], estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"], compartir: [vShare, "inicio"], usuario: [vUsuario, "companeros"], solicitudes: [vSolicitudes, "companeros"], grupo: [vGrupo, "companeros"] };
+const WIDE = new Set(["inicio", "plan", "ingles", "optativas", "agenda", "companeros", "usuario", "grupo"]);
 
 function render(keepFocus) {
   if (!USER || !PLAN) return;
@@ -2086,13 +2313,19 @@ function route() {
     history.replaceState(null, "", "#companeros");
     view = "companeros"; closeSheet(); SHOWN = null; render(); socJoin(c); return;
   }
-  if (h.startsWith("u/")) {
+  if (h.startsWith("g/")) {
+    const [, g, u, p] = h.split("/");
+    if (g !== SOC.vg) { PL.m = hoyS().slice(0, 7); SOC.gm = 0; }
+    if (u && u !== SOC.gu) PL.m = hoyS().slice(0, 7);
+    SOC.vg = g || ""; SOC.gu = u || ""; SOC.gpid = p || ""; view = "grupo";
+    if (g) loadGroup(g);
+  } else if (h.startsWith("u/")) {
     const [, u, p] = h.split("/");
     if (u !== SOC.vu) PL.m = hoyS().slice(0, 7);
     SOC.vu = u || ""; SOC.vp = p || null; view = "usuario";
     if (u) loadProf(u);
   } else view = VIEWS[h] || SUB[h] ? h : "inicio";
-  if (view === "companeros" || view === "usuario" || view === "solicitudes") socLoad();
+  if (view === "companeros" || view === "usuario" || view === "solicitudes" || view === "grupo") socLoad();
   if (view !== "importar" && IMP && IMP.st !== "busy") IMP = null;
   if (document.body.classList.contains("pdfv")) closePdf();
   closeSheet(); SHOWN = null; render(); window.scrollTo(0, 0);
@@ -2230,7 +2463,7 @@ async function choosePlan(id) {
 /* ---------- hojas (edición, selector, perfil) ---------- */
 const ov = $("#ov"), sh = $("#sheet");
 function openSheet(html) { $("#toast").classList.remove("show"); sh.innerHTML = '<div class="grab"></div>' + html; ov.classList.add("open"); sh.scrollTop = 0; }
-function closeSheet() { ov.classList.remove("open"); E = null; EV = null; DY = null; PE = null; AU = null; RG = null; WHO = null; }
+function closeSheet() { ov.classList.remove("open"); E = null; EV = null; DY = null; PE = null; AU = null; RG = null; WHO = null; CP = null; GE = null; GI = null; }
 function openEdit(c) {
   const t = stOf(c);
   E = { c, s: t.s, nota: t.nota ?? "", o: t.o || "", f: t.f || "", on: t.on || "" };
@@ -2338,6 +2571,24 @@ document.addEventListener("click", async (e) => {
   if (a === "stab") { e.preventDefault(); SOC.tab = b.dataset.t; if (view !== "companeros") location.hash = "#companeros"; else render(true); return; }
   if (a === "spub") { const p = DOC.pp[b.dataset.p]; if (!p) return; const n = { ...p }; if (p.pub) delete n.pub; else n.pub = true; setColl([["pp", b.dataset.p, n]], n.pub ? `${p.n} ahora es pública` : `${p.n} ahora es privada`, false); return; }
   if (a === "swho") { openWho(b.dataset.p); return; }
+  if (a === "cpmode") { const el = $("#cpf"); if (el) CP.f = el.value; CP.mode = b.dataset.m; drawCopy(); return; }
+  if (a === "cpgo") { doCopy(); return; }
+  if (a === "gnew") { openGE(""); return; }
+  if (a === "gedit") { openGE(SOC.vg); return; }
+  if (a === "gmadd") { readGE(); if (GE.mats.length < 6) GE.mats.push({ c: b.dataset.c || "", n: b.dataset.n }); drawGE(); return; }
+  if (a === "gmdel") { readGE(); GE.mats.splice(+b.dataset.i, 1); drawGE(); return; }
+  if (a === "getog") { readGE(); const u = b.dataset.u; if (GE.inv.has(u)) GE.inv.delete(u); else GE.inv.add(u); drawGE(); return; }
+  if (a === "gesave") { saveGE(); return; }
+  if (a === "gkick") { const g = GE.id, u = b.dataset.u, n = b.dataset.n; openSheet(`<h3>Sacar del grupo</h3><p class="lead"><b>${esc(n)}</b> va a dejar de ver las planificaciones del grupo y ustedes las suyas.</p><div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="gkickok" data-g="${esc(g)}" data-u="${esc(u)}">Sacar</button></div>`); return; }
+  if (a === "gkickok") { const g = b.dataset.g, u = b.dataset.u; closeSheet(); sapi("POST", { op: "gquitar", g, u }).then(() => loadGroup(g, true)).then(() => { render(true); toast("Lo sacaste del grupo"); }, (x) => toast(x.message)); return; }
+  if (a === "ginv") { openGI(); return; }
+  if (a === "gitog") { const u = b.dataset.u; if (GI.sel.has(u)) GI.sel.delete(u); else GI.sel.add(u); drawGI(); return; }
+  if (a === "gisend") { const g = GI.id, inv = [...GI.sel]; closeSheet(); sapi("POST", { op: "ginvitar", g, inv }).then((r) => loadGroup(g, true).then(() => { render(true); toast(r.n ? `Invitación enviada a ${r.n} persona${r.n > 1 ? "s" : ""}` : "No se pudo invitar a nadie"); }), (x) => toast(x.message)); return; }
+  if (a === "gleave") { const g = SOC.gp[SOC.vg]; openSheet(`<h3>Salir del grupo</h3><p class="lead">Vas a dejar de ver el avance de los demás en <b>${esc(g ? g.n : "este grupo")}</b> y ellos el tuyo. Para volver tendrían que invitarte otra vez.</p><div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="gleaveok" data-g="${esc(SOC.vg)}">Salir</button></div>`); return; }
+  if (a === "gleaveok") { const g = b.dataset.g; closeSheet(); gAct("gsalir", g, "Saliste del grupo", () => { delete SOC.gp[g]; location.hash = "#companeros"; }); return; }
+  if (a === "gacc") { const g = b.dataset.g; gAct("gaceptar", g, "¡Te uniste al grupo!", () => { delete SOC.gp[g]; if (location.hash !== "#g/" + g) location.hash = "#g/" + g; }); return; }
+  if (a === "grej") { const g = b.dataset.g; gAct("grechazar", g, "Invitación rechazada", () => { delete SOC.gp[g]; if (view === "grupo") location.hash = "#companeros"; }); return; }
+  if (a === "gtab") { SOC.gm = +b.dataset.i; render(true); return; }
   if (a === "swhot") { const h = hidOf(DOC.pp[WHO]), u = b.dataset.u; setHid(WHO, h.includes(u) ? h.filter((x) => x !== u) : h.concat(u)); return; }
   if (a === "swhoall") { setHid(WHO, []); return; }
   if (a === "sinvcopy") { navigator.clipboard.writeText(invLink()).then(() => toast("Link copiado. Pegalo donde quieras."), () => toast(invLink())); return; }
@@ -2508,6 +2759,7 @@ document.addEventListener("submit", async (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "shmatsel") { SH.code = e.target.value; render(true); return; }
+  if (e.target.id === "gesel" && GE) { const m = GE.rest[+e.target.value]; if (m && GE.mats.length < 6) { readGE(); GE.mats.push(m); } drawGE(); return; }
   if (e.target.dataset && e.target.dataset.note) {
     const id = e.target.dataset.note, x = DOC.pd[id], v = e.target.value.trim().slice(0, 400);
     if (x && !x.del && v !== (x.nt || "")) { const n = { ...x, nt: v }; if (!v) delete n.nt; setColl([["pd", id, n]], "Nota guardada", false); }
@@ -2520,6 +2772,7 @@ document.addEventListener("change", (e) => {
 document.addEventListener("input", (e) => {
   if (e.target.id === "q") { F.q = e.target.value; render(true); }
   else if (e.target.id === "sq") socSearch(e.target.value);
+  else if (e.target.id === "cpf" && CP) { CP.f = e.target.value; const h = $("#cph"); if (h) h.innerHTML = cpRange(); }
   else if (e.target.id === "oq") { OQ.q = e.target.value; render(true); }
   else if (e.target.id === "tgt") { SIM = e.target.value; $("#simr").textContent = simText(); }
   else if (e.target.id === "pen" && PE && !PE.abT) { const a = $("#pea"); if (a) a.value = initials(e.target.value); }
@@ -2540,7 +2793,7 @@ addEventListener("online", () => { flush(); pull(); });
 addEventListener("offline", () => setSync("off"));
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { flush(); pull(); if (PLAN) socLoad(); } });
 setInterval(() => { if (USER && document.visibilityState === "visible" && !$("#ov").classList.contains("open")) pull(); }, 60000);
-setInterval(() => { if (USER && PLAN && document.visibilityState === "visible") socLoad(); }, 45000);
+setInterval(() => { if (USER && PLAN && document.visibilityState === "visible") { socLoad(); if (view === "grupo" && SOC.vg && !$("#ov").classList.contains("open")) loadGroup(SOC.vg); } }, 45000);
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; if (USER) render(true); });
 
 /* pintar días arrastrando el dedo o el mouse sobre el calendario */
