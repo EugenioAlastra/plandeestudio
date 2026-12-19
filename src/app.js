@@ -40,6 +40,11 @@ const ico = {
   brush: '<path d="M19 3.5a2 2 0 0 1 2.8 2.8L12.5 15.6 9.4 12.5Z"/><path d="M8.6 13.4c-2.6 0-4.1 1.8-4.1 4S3 21 3 21s4 .3 6.2-1.6c1.7-1.5 1.9-3.9-.6-6Z"/>',
   wand: '<path d="m4 20 11-11 2 2L6 22Z"/><path d="M15 3v3M20.5 8.5h-3M18.8 4.7l-2 2M10 4.5l.8 1.6M20 14l-1.6-.6"/>',
   list: '<path d="M10 6h11M10 12h11M10 18h11"/><path d="m3 6 1.5 1.5L7.5 4.5M3 12l1.5 1.5 3-3M3 18l1.5 1.5 3-3"/>',
+  bell: '<path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9Z"/><path d="M10 19a2 2 0 0 0 4 0"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.6 3.6-5.5 6.5-5.5s5.5 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.8.7 3 2.4 3.5 5.2"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
+  wa: '<path d="M4 20l1.2-3.8A8 8 0 1 1 8 19z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.3-1.4-1.8-.9-.9.8c-1-.4-2-1.4-2.4-2.4l.8-.9-.9-1.8L9 9.5Z"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
 };
 const I = (n, s = 24, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ico[n]}</svg>`;
@@ -246,7 +251,7 @@ function migratePx() {
 }
 function setPerfil(p, msg) {
   const e = { nombre: p.nombre || "", legajo: p.legajo || "", plan: DOC.perfil.plan, t: Date.now() };
-  DOC.perfil = e; PENDING.perfil = e; saveLocal(); render(true); toast(msg); flush();
+  DOC.perfil = e; PENDING.perfil = e; saveLocal(); render(true); toast(msg); flush(); socPerfil();
 }
 
 /* ---------- cálculos ---------- */
@@ -778,18 +783,18 @@ function calCard(pr) {
     cells.push(`<button class="${cls}" data-act="pday" data-day="${f}"${style ? ` style="${style}"` : ""} title="${esc(tip)}"><b>${d}</b>${evs.length ? `<em class="pevd"></em>` : ""}${inner}</button>`);
   }
   const tgt = brushTarget(), P = projs();
-  const brushes = `<div class="brushes" role="toolbar" aria-label="Colores para pintar"><button class="br${PL.brush ? "" : " on"}" data-act="pbrush" data-k="">${I("eye", 16, 2)}Ver</button>
+  const brushes = RO ? "" : `<div class="brushes" role="toolbar" aria-label="Colores para pintar"><button class="br${PL.brush ? "" : " on"}" data-act="pbrush" data-k="">${I("eye", 16, 2)}Ver</button>
     ${DTK.map((k) => `<button class="br${PL.brush === k ? " on" : ""}" data-act="pbrush" data-k="${k}" style="--c:${DT[k].c}"><i></i>${DT[k].n}${cnt[k] ? `<small title="Días que vienen">${cnt[k]}</small>` : ""}</button>`).join("")}
     <button class="br${PL.brush === "x" ? " on" : ""}" data-act="pbrush" data-k="x">${I("erase", 16, 2)}Borrar</button></div>`;
-  const forRow = !pr && PL.brush ? `<div class="bfor"><span>Pintar para:</span>${P.map((p) => `<button class="pch sm${tgt === p.id ? " on" : ""}" data-act="pbp" data-p="${p.id}">${pbadge(p, " sm")}${esc(p.n.length > 18 ? p.ab : p.n)}</button>`).join("")}<button class="pch sm${tgt === "" ? " on" : ""}" data-act="pbp" data-p="g">General</button></div>` : "";
-  const hint = PL.brush ? (PL.brush === "x" ? `Tocá o arrastrá sobre los días para despintarlos${pr ? "" : ` de <b>${esc(pNm(projOf(tgt)))}</b>`}.` : `Tocá o arrastrá sobre los días para pintarlos de <b style="color:${DT[PL.brush].c}">${DT[PL.brush].n.toLowerCase()}</b>${pr ? "" : ` para <b>${esc(pNm(projOf(tgt)))}</b>`}. Tocá un día ya pintado para despintarlo. Elegí <b>Ver</b> para cargar tareas.`)
+  const forRow = !RO && !pr && PL.brush ? `<div class="bfor"><span>Pintar para:</span>${P.map((p) => `<button class="pch sm${tgt === p.id ? " on" : ""}" data-act="pbp" data-p="${p.id}">${pbadge(p, " sm")}${esc(p.n.length > 18 ? p.ab : p.n)}</button>`).join("")}<button class="pch sm${tgt === "" ? " on" : ""}" data-act="pbp" data-p="g">General</button></div>` : "";
+  const hint = RO ? "Tocá un día para ver sus tareas y notas." : PL.brush ? (PL.brush === "x" ? `Tocá o arrastrá sobre los días para despintarlos${pr ? "" : ` de <b>${esc(pNm(projOf(tgt)))}</b>`}.` : `Tocá o arrastrá sobre los días para pintarlos de <b style="color:${DT[PL.brush].c}">${DT[PL.brush].n.toLowerCase()}</b>${pr ? "" : ` para <b>${esc(pNm(projOf(tgt)))}</b>`}. Tocá un día ya pintado para despintarlo. Elegí <b>Ver</b> para cargar tareas.`)
     : `Elegí un color y pintá los días (podés arrastrar). Tocá un día para ver y cargar sus tareas. Para pasar una tarea a otro día, ${matchMedia("(pointer: coarse)").matches ? "mantenela apretada un momento y arrastrala" : "arrastrala"}.`;
   return `<section class="card pcal">
   <div class="pcalh"><button class="pnav" data-act="pmon" data-d="-1" aria-label="Mes anterior">${I("left", 18, 2)}</button><b>${MES[m - 1]} ${y}</b><button class="pnav" data-act="pmon" data-d="1" aria-label="Mes siguiente">${I("chev", 18, 2)}</button>
-  <span class="sp"></span>${PL.m !== h.slice(0, 7) ? `<button class="hoyb" data-act="pmon" data-d="0">Hoy</button>` : ""}<button class="hoyb" data-act="prange">${I("brush", 14, 2)} Rango</button></div>
+  <span class="sp"></span>${PL.m !== h.slice(0, 7) ? `<button class="hoyb" data-act="pmon" data-d="0">Hoy</button>` : ""}${RO ? "" : `<button class="hoyb" data-act="prange">${I("brush", 14, 2)} Rango</button>`}</div>
   ${brushes}${forRow}<p class="phint">${hint}</p>
   <div class="pwk">${"LMMJVSD".split("").map((c) => `<span>${c}</span>`).join("")}</div>
-  <div class="pgrid${PL.brush ? " paint" : ""}">${cells.join("")}</div></section>`;
+  <div class="pgrid${PL.brush && !RO ? " paint" : ""}">${cells.join("")}</div></section>`;
 }
 function nextDays(pid) {
   const h = hoyS(), o = pOrder(), by = {};
@@ -825,10 +830,10 @@ function topicDays(pid) {
 function temario(p) {
   const tm = p.tm || [], td = topicDays(p.id), h = hoyS();
   return `<div class="sec"><h2>Temario</h2><small class="mute">${tm.length ? `${tm.length} tema${tm.length > 1 ? "s" : ""}` : ""}</small></div><section class="card ptm">
-  ${tm.length ? tm.map((t) => `<div class="tmr"><span class="nm">${esc(t.x)}<span class="tmd">${(td[t.i] || []).map((d) => `<button class="tmdc${d.ok ? " ok" : ""}${d.f < h && !d.ok ? " late" : ""}" style="--c:${DT[d.k].c}" data-act="pday" data-day="${d.f}" title="${DT[d.k].n} · ${esc(flarga(d.f))}${d.ok ? " · hecha" : ""}">${d.ok ? "✓ " : ""}${DT[d.k].s} ${esc(fcorta(d.f))}</button>`).join("") || `<small>Sin día asignado</small>`}</span></span><span class="stg">${STG.map((g, j) => { const on = !!((t.b || 0) & (1 << j)); return `<button class="sg${on ? " on" : ""}" style="--c:${DT[g.k].c}" data-act="ptmb" data-t="${esc(t.i)}" data-j="${j}" title="${g.n}" aria-label="${g.n}: ${esc(t.x)}" aria-pressed="${on}">${g.l}</button>`; }).join("")}</span><button class="x sm" data-act="ptmdel" data-t="${esc(t.i)}" aria-label="Quitar tema">×</button></div>`).join("")
-    : `<p class="hint">Cargá las unidades o temas que entran. Después tocá <b>Repartir temario</b> y la app arma las tareas de cada día pintado.</p>`}
-  <div class="tmadd"><input class="inp" id="tmx" maxlength="600" placeholder="Nuevo tema (varios: separalos con ;)" autocomplete="off"><button class="add" data-act="ptmadd" aria-label="Agregar tema">+</button></div>
-  ${tm.length ? `<p class="hint">${STG.map((g) => `<b style="color:${DT[g.k].c}">${g.l}</b> ${g.n.toLowerCase()}`).join(" · ")}. Se marcan solas al tachar las tareas de cada tema, o tocalas vos.</p>` : ""}</section>`;
+  ${tm.length ? tm.map((t) => `<div class="tmr"><span class="nm">${esc(t.x)}<span class="tmd">${(td[t.i] || []).map((d) => `<button class="tmdc${d.ok ? " ok" : ""}${d.f < h && !d.ok ? " late" : ""}" style="--c:${DT[d.k].c}" data-act="pday" data-day="${d.f}" title="${DT[d.k].n} · ${esc(flarga(d.f))}${d.ok ? " · hecha" : ""}">${d.ok ? "✓ " : ""}${DT[d.k].s} ${esc(fcorta(d.f))}</button>`).join("") || `<small>Sin día asignado</small>`}</span></span><span class="stg">${STG.map((g, j) => { const on = !!((t.b || 0) & (1 << j)); return `<button class="sg${on ? " on" : ""}" style="--c:${DT[g.k].c}" data-act="ptmb" data-t="${esc(t.i)}" data-j="${j}" title="${g.n}" aria-label="${g.n}: ${esc(t.x)}" aria-pressed="${on}">${g.l}</button>`; }).join("")}</span>${RO ? "" : `<button class="x sm" data-act="ptmdel" data-t="${esc(t.i)}" aria-label="Quitar tema">×</button>`}</div>`).join("")
+    : RO ? `<p class="hint">Sin temario cargado.</p>` : `<p class="hint">Cargá las unidades o temas que entran. Después tocá <b>Repartir temario</b> y la app arma las tareas de cada día pintado.</p>`}
+  ${RO ? "" : `<div class="tmadd"><input class="inp" id="tmx" maxlength="600" placeholder="Nuevo tema (varios: separalos con ;)" autocomplete="off"><button class="add" data-act="ptmadd" aria-label="Agregar tema">+</button></div>`}
+  ${tm.length ? `<p class="hint">${STG.map((g) => `<b style="color:${DT[g.k].c}">${g.l}</b> ${g.n.toLowerCase()}`).join(" · ")}. ${RO ? "" : " Se marcan solas al tachar las tareas de cada tema, o tocalas vos."}</p>` : ""}</section>`;
 }
 // Inicio: resumen del planificador.
 function plWidget() {
@@ -1628,12 +1633,15 @@ function vShare() {
 function vPerfil() {
   const n = nombre(), ini = (n || USER.email).split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   const lg = DOC.perfil && DOC.perfil.legajo;
+  const me = SOC.d && SOC.d.me, ph = me && me.ph;
   return `<h1 class="ttl">Perfil</h1>
-  <section class="card prof"><div class="av">${esc(ini)}</div><div><h3>${esc(n || "Sin nombre")}</h3><small>${esc(USER.email)}</small><small>${lg ? "Legajo " + esc(lg) + " · " : ""}${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</small></div></section>
+  <section class="card prof"><button class="av${ph ? " ph" : ""}" data-act="sfoto" aria-label="${ph ? "Cambiar foto de perfil" : "Poner foto de perfil"}">${ph ? `<img src="/api/social?op=foto&u=${encodeURIComponent(me.u)}&v=${ph}" alt="">` : esc(ini)}<i>${I("up", 13, 2.2)}</i></button><div><h3>${esc(n || "Sin nombre")}</h3><small>${esc(USER.email)}</small><small>${lg ? "Legajo " + esc(lg) + " · " : ""}${esc(PLAN.carrera)} · ${esc(PLAN.plan)}</small></div></section>
   <section class="card set">
     <div class="ln"><span>Plan de estudios: ${esc(PLAN.plan)}<small>${esc(PLAN.ord)}. Lo elegiste al crear tu cuenta y no se puede cambiar.</small></span>${I("lock", 18)}</div>
     <a class="ln" href="#importar"><span>Importar historia académica<small>Cargá tu avance desde el PDF de SIU Guaraní</small></span>${I("chev", 18)}</a>
     <button class="ln" data-act="editperfil"><span>Editar nombre y legajo</span>${I("chev", 18)}</button>
+    <button class="ln" data-act="sfoto"><span>${ph ? "Cambiar foto de perfil" : "Poner foto de perfil"}<small>Opcional. Ayuda a que tus compañeros te reconozcan si hay alguien con tu mismo nombre.</small></span>${I("chev", 18)}</button>
+    ${ph ? `<button class="ln" data-act="sfotodel"><span>Quitar foto de perfil</span>${I("chev", 18)}</button>` : ""}
     <button class="ln" data-act="chpass"><span>Cambiar contraseña</span>${I("chev", 18)}</button>
     <button class="ln" data-act="anim" role="switch" aria-checked="${!animOff()}"><span>Animaciones<small>Movimiento de tarjetas, números y engranajes</small></span><i class="sw${animOff() ? "" : " on"}"></i></button>
     ${standalone() ? "" : `<button class="ln" data-act="install"><span>Instalar la app<small>Agregala a la pantalla de inicio del celular</small></span>${I("chev", 18)}</button>`}
@@ -1647,9 +1655,315 @@ function vPerfil() {
   <p class="note brandnote"><img src="/icons/logo-96.png" alt="" width="22" height="22">Mi Plan de Estudios · ${esc(PLAN.carrera)} ${esc(PLAN.plan)}</p>`;
 }
 
-const VIEWS = { inicio: [vInicio, "home", "Inicio"], plan: [vPlan, "plan", "Mi carrera"], agenda: [vAgenda, "cal", "Próximos"], perfil: [vPerfil, "user", "Perfil"] };
-const SUB = { ingles: [vIngles, "plan"], optativas: [vOpt, "plan"], estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"], compartir: [vShare, "inicio"] };
-const WIDE = new Set(["inicio", "plan", "ingles", "optativas", "agenda"]);
+/* ---------- compañeros: seguidores, invitaciones, búsqueda y notificaciones ---------- */
+// SOC.d: lo que devuelve el servidor (mi perfil, seguidores, seguidos, solicitudes y notificaciones).
+const SOC = { d: null, q: "", res: null, qid: 0, qt: null, prof: {}, pl: new Set(), busy: new Set(), pn: false, seen0: 0, synced: false, tab: "", vu: "", vp: null, loading: false };
+let RO = null; // planificación de otra persona que se está mirando (solo lectura): { u, doc }
+async function sapi(method, data) {
+  try { await refreshSession(); } catch { /* sigue con el token actual */ }
+  const get = method === "GET";
+  const r = await fetch(get ? "/api/social?" + new URLSearchParams(data || {}) : "/api/social", {
+    method, credentials: "same-origin", cache: "no-store",
+    headers: get ? {} : { "content-type": "application/json" }, body: get ? undefined : JSON.stringify(data),
+  });
+  if (r.status === 401) throw Object.assign(new Error("auth"), { auth: true });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || "No se pudo completar. Revisá tu conexión."), { data: d });
+  return d;
+}
+const myCarrera = () => (PLAN ? `${PLAN.carrera} · ${PLAN.plan}` : "");
+const SOCV = new Set(["companeros", "usuario", "perfil"]);
+function socSet(d) {
+  if (!d || !d.me) return;
+  SOC.d = d; drawBell();
+  if (SOC.pn) drawNtf();
+  if (SOCV.has(view) && !$("#ov").classList.contains("open")) render(true);
+}
+async function socLoad() {
+  if (!USER || !navigator.onLine || SOC.loading) return;
+  SOC.loading = true;
+  try { socSet(await sapi("GET", { op: "me" })); } catch { /* se reintenta en el próximo ciclo */ }
+  SOC.loading = false;
+}
+async function socPerfil() {
+  try { socSet(await sapi("POST", { op: "perfil", n: nombre(), c: myCarrera() })); SOC.synced = true; } catch { /* se reintenta al volver a entrar */ }
+}
+const pendInv = () => { try { return localStorage.getItem("miplan:inv"); } catch { return null; } };
+async function socEnter() {
+  await socPerfil();
+  const c = pendInv();
+  if (c) socJoin(c);
+}
+// Abrió el link de invitación de alguien: lo sigue directo.
+async function socJoin(c) {
+  try { localStorage.removeItem("miplan:inv"); } catch { /* sin almacenamiento */ }
+  if (!SOC.synced) await socPerfil();
+  try {
+    const r = await sapi("POST", { op: "unirse", c });
+    await socLoad();
+    const n = ((SOC.d && SOC.d.fg.find((x) => x.u === r.u)) || {}).n || "tu compañero";
+    location.hash = "#u/" + r.u;
+    toast(r.already ? `Ya seguías a ${n}` : `¡Listo! Ahora seguís a ${n}`);
+  } catch (e) {
+    if (e.auth) { syncErr(e); return; }
+    toast(e.message);
+  }
+}
+const stU = (u) => { const d = SOC.d || { fg: [], fr: [], ri: [], ro: [] }; return { fg: d.fg.some((x) => x.u === u), fr: d.fr.some((x) => x.u === u), ri: d.ri.some((x) => x.u === u), ro: d.ro.includes(u) }; };
+const inis = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "?";
+const sav = (c, cls = "") => (c && c.ph ? `<span class="sav${cls}"><img src="/api/social?op=foto&u=${encodeURIComponent(c.u)}&v=${c.ph}" alt="" loading="lazy"></span>` : `<span class="sav${cls}">${esc(inis(c && c.n))}</span>`);
+function followBtn(c) {
+  const s = stU(c.u), dis = SOC.busy.has(c.u) ? " disabled" : "";
+  if (s.fg) return `<button class="fbtn on" data-act="sunf" data-u="${esc(c.u)}" data-n="${esc(c.n)}"${dis}>Siguiendo</button>`;
+  if (s.ro) return `<button class="fbtn on" data-act="scancel" data-u="${esc(c.u)}"${dis}>Solicitado</button>`;
+  return `<button class="fbtn" data-act="sfollow" data-u="${esc(c.u)}"${dis}>${s.fr ? "Seguir también" : "Seguir"}</button>`;
+}
+const urow = (c, right) => `<div class="urow"><a class="uin" href="#u/${esc(c.u)}">${sav(c)}<span class="nm">${esc(c.n)}${c.c ? `<small>${esc(c.c)}</small>` : ""}</span></a><span class="uact">${right}</span></div>`;
+function ago(t) {
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return "ahora";
+  if (s < 3600) return `hace ${Math.floor(s / 60)} min`;
+  if (s < 86400) return `hace ${Math.floor(s / 3600)} h`;
+  if (s < 7 * 86400) return `hace ${Math.floor(s / 86400)} d`;
+  return fcorta(iso(new Date(t)));
+}
+const invLink = () => (SOC.d && SOC.d.me.inv ? `${location.origin}/#seguir/${SOC.d.me.inv}` : "");
+const invText = () => `¡Seguime en Mi Plan de Estudios para ver cómo voy preparando mis materias! ${invLink()}`;
+
+// Acciones sobre otra persona (seguir, aceptar, etc.).
+async function sAct(op, u, msg) {
+  if (SOC.busy.has(u)) return;
+  SOC.busy.add(u); render(true); if (SOC.pn) drawNtf();
+  try {
+    await sapi("POST", { op, u });
+    await socLoad();
+    if (view === "usuario" && SOC.vu === u) await loadProf(u, true);
+    if (msg) toast(msg);
+  } catch (e) { if (e.auth) { syncErr(e); return; } toast(e.message); }
+  finally { SOC.busy.delete(u); render(true); if (SOC.pn) drawNtf(); }
+}
+function askSoc(title, text, btn, act, u) {
+  openSheet(`<h3>${esc(title)}</h3><p class="lead">${text}</p><div class="sbtn"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="${act}" data-u="${esc(u)}">${esc(btn)}</button></div>`);
+}
+
+/* campanita */
+function drawBell() {
+  const b = $("#bdg");
+  if (!b) return;
+  const n = SOC.d ? SOC.d.nt.filter((x) => x.t > SOC.d.seen).length : 0;
+  b.hidden = !n; b.textContent = n > 9 ? "9+" : n;
+  $("#bell").setAttribute("aria-label", n ? `Notificaciones: ${n} nueva${n > 1 ? "s" : ""}` : "Notificaciones");
+}
+function nrow(x) {
+  const c = x.who || { u: x.u, n: "Usuario" }, s = stU(c.u);
+  let txt = "", act = "";
+  if (x.k === "sol") {
+    if (s.ri) { txt = "quiere seguirte."; act = `<button class="fbtn" data-act="sacc" data-u="${esc(c.u)}"${SOC.busy.has(c.u) ? " disabled" : ""}>Confirmar</button><button class="fbtn on" data-act="srej" data-u="${esc(c.u)}">Eliminar</button>`; }
+    else if (s.fr) { txt = "empezó a seguirte."; act = followBtn(c); }
+    else txt = "te mandó una solicitud para seguirte.";
+  } else if (x.k === "inv") { txt = "empezó a seguirte con tu invitación."; act = followBtn(c); }
+  else if (x.k === "ok") txt = "aceptó tu solicitud. Ya podés ver sus planificaciones públicas.";
+  return `<div class="nrow${x.t > SOC.seen0 ? " new" : ""}"><a href="#u/${esc(c.u)}">${sav(c)}</a><span class="ntx"><a href="#u/${esc(c.u)}"><b>${esc(c.n)}</b></a> ${txt} <small>${ago(x.t)}</small></span>${act ? `<span class="nact">${act}</span>` : ""}</div>`;
+}
+function drawNtf() {
+  const el = $("#ntf"), L = SOC.d ? SOC.d.nt : [];
+  el.innerHTML = `<div class="ntfh"><b>Notificaciones</b><a href="#companeros" class="lnk2">Compañeros</a></div>
+  ${!SOC.d ? `<p class="ntf0">Cargando…</p>` : L.length ? `<div class="ntfl">${L.map(nrow).join("")}</div>` : `<p class="ntf0">${I("bell", 30, 1.6)}<b>No tenés notificaciones</b>Acá te avisamos cuando alguien quiera seguirte, empiece a seguirte o acepte tu solicitud.</p>`}`;
+}
+async function openNtf() {
+  SOC.pn = true; SOC.seen0 = SOC.d ? SOC.d.seen : Date.now();
+  drawNtf(); $("#ntf").classList.add("open"); $("#bell").classList.add("on");
+  if (!SOC.d) await socLoad();
+  else socLoad();
+  if (SOC.d && SOC.d.nt.some((x) => x.t > SOC.d.seen)) {
+    try { const r = await sapi("POST", { op: "leidas" }); if (SOC.d) SOC.d.seen = r.seen; drawBell(); } catch { /* queda sin leer */ }
+  }
+}
+function closeNtf() { if (!SOC.pn) return; SOC.pn = false; $("#ntf").classList.remove("open"); $("#bell").classList.remove("on"); }
+
+/* pantalla Compañeros */
+function socSearch(q) {
+  SOC.q = q;
+  clearTimeout(SOC.qt);
+  const s = q.trim();
+  if (s.length < 2) { SOC.res = null; render(true); return; }
+  SOC.res = SOC.res || "busy";
+  const id = ++SOC.qid;
+  SOC.qt = setTimeout(async () => {
+    try { const r = await sapi("GET", { op: "buscar", q: s }); if (id === SOC.qid) { SOC.res = r.l; render(true); } }
+    catch (e) { if (id === SOC.qid) { SOC.res = []; toast(e.message); render(true); } }
+  }, 280);
+}
+function vCompaneros() {
+  const d = SOC.d;
+  if (!d) { socLoad(); return `<h1 class="ttl">Compañeros</h1><div class="loading sm">Cargando…</div>`; }
+  const P = projs(), npub = P.filter((p) => p.pub).length;
+  const res = SOC.q.trim().length >= 2 ? (SOC.res === "busy" || SOC.res == null ? `<p class="hint">Buscando…</p>` : SOC.res.length ? SOC.res.map((c) => urow(c, followBtn(c))).join("") : `<p class="hint">No encontramos a nadie con ese nombre.</p>`) : "";
+  const search = `<section class="card ssrch"><div class="sq">${I("search", 18, 2)}<input class="inp" id="sq" type="search" placeholder="Buscar compañeros por nombre" value="${esc(SOC.q)}" autocomplete="off" enterkeyhint="search"></div>${res ? `<div class="ulist">${res}</div>` : ""}</section>`;
+  const invite = `<section class="card sinv"><div class="sinvh">${I("users", 26, 1.8)}<span><b>Invitá a tus compañeros</b><small>Mandales tu link. Cuando lo abran, te siguen y pueden ver tus planificaciones públicas.</small></span></div>
+  <div class="sinvb"><a class="btn sm wa" href="https://wa.me/?text=${encodeURIComponent(invText())}" target="_blank" rel="noopener">${I("wa", 16, 2)} Invitar por WhatsApp</a><button class="btn sm ghost" data-act="sinvcopy">${I("link", 16, 2)} Copiar link</button>${navigator.share ? `<button class="btn sm ghost" data-act="sinvshare">${I("share", 16, 2)} Otras apps</button>` : ""}</div></section>`;
+  const me = d.me;
+  const meCard = `<section class="card sme"><a class="uin" href="#u/${esc(me.u)}">${sav(me, " lg")}<span class="nm">${esc(me.n || nombre())}<small>Ver mi perfil como lo ven los demás</small></span></a>
+  <div class="scnt"><button data-act="stab" data-t="fr"><b>${d.fr.length}</b><small>Seguidores</small></button><button data-act="stab" data-t="fg"><b>${d.fg.length}</b><small>Seguidos</small></button><a href="#u/${esc(me.u)}"><b>${npub}</b><small>Públicas</small></a></div></section>`;
+  const mine = `<div class="sec"><h2>Tus planificaciones</h2><small class="mute">${npub} de ${P.length} públicas</small></div><section class="card set spub">
+  ${P.length ? P.map((p) => { const nh = hidOf(p).length; return `<div class="spr"><button class="ln" data-act="spub" data-p="${p.id}" role="switch" aria-checked="${!!p.pub}"><span class="spn">${pbadge(p, " sm")}<span>${esc(p.n)}<small>${p.pub ? (nh ? `Pública: oculta para ${nh} seguidor${nh > 1 ? "es" : ""}` : "Pública: la ven todos tus seguidores") : "Privada: solo la ves vos"}</small></span></span><i class="sw${p.pub ? " on" : ""}"></i></button>${p.pub ? `<button class="swho" data-act="swho" data-p="${p.id}">${I("users", 15, 2)} Elegir quién la ve</button>` : ""}</div>`; }).join("")
+    : `<p class="hint">Todavía no tenés planificaciones. Creá una en <a href="#agenda">Próximos</a> y elegí acá si la querés mostrar.</p>`}
+  <p class="hint">Tus seguidores ven las públicas completas: calendario, temario, tareas hechas y notas. Las privadas no las ve nadie más.</p></section>`;
+  const tabs = [["ri", "Solicitudes", d.ri.length], ["fg", "Seguidos", d.fg.length], ["fr", "Seguidores", d.fr.length]].filter(([k]) => k !== "ri" || d.ri.length);
+  const T = SOC.tab && (SOC.tab !== "ri" || d.ri.length) ? SOC.tab : d.ri.length ? "ri" : "fg";
+  const L = T === "ri" ? d.ri.map((c) => urow(c, `<button class="fbtn" data-act="sacc" data-u="${esc(c.u)}"${SOC.busy.has(c.u) ? " disabled" : ""}>Confirmar</button><button class="fbtn on" data-act="srej" data-u="${esc(c.u)}">Eliminar</button>`))
+    : T === "fg" ? d.fg.map((c) => urow(c, followBtn(c)))
+      : d.fr.map((c) => urow(c, `${stU(c.u).fg ? "" : followBtn(c)}<button class="fbtn on" data-act="srmask" data-u="${esc(c.u)}" data-n="${esc(c.n)}">Eliminar</button>`));
+  const empty = T === "fg" ? "Todavía no seguís a nadie. Buscá a tus compañeros por nombre o pediles su link." : T === "fr" ? "Todavía no te sigue nadie. Mandales tu link de invitación." : "";
+  const lists = `<div class="ctabs stabs" style="grid-template-columns:repeat(${tabs.length},minmax(0,1fr))" role="tablist">${tabs.map(([k, l, n]) => `<a href="#companeros" data-act="stab" data-t="${k}" role="tab" class="${T === k ? "on" : ""}"><b>${l}</b><small>${n}</small></a>`).join("")}</div>
+  <section class="card ulist">${L.length ? L.join("") : `<p class="hint">${empty}</p>`}</section>`;
+  return `<h1 class="ttl">Compañeros</h1><div class="cgrid"><div>${search}${lists}</div><div>${meCard}${invite}${mine}</div></div>`;
+}
+
+/* perfil de otra persona y sus planificaciones públicas */
+async function loadProf(u, quiet) {
+  if (SOC.pl.has(u)) return;
+  SOC.pl.add(u);
+  try { SOC.prof[u] = await sapi("GET", { op: "perfil", u }); }
+  catch (e) { if (e.auth) { SOC.pl.delete(u); syncErr(e); return; } if (!SOC.prof[u]) SOC.prof[u] = { err: e.message }; }
+  SOC.pl.delete(u);
+  if (!quiet && view === "usuario" && SOC.vu === u) render(true);
+}
+const friendDoc = (pr) => ({ items: {}, perfil: {}, ev: {}, pp: pr.pp || {}, pd: pr.pd || {} });
+function withDoc(doc, fn) { const s = DOC; DOC = doc; try { return fn(); } finally { DOC = s; } }
+function vUsuario() {
+  const u = SOC.vu, pr = SOC.prof[u];
+  const back = `<a class="sback" href="#companeros">${I("left", 18, 2)} Compañeros</a>`;
+  if (!u) return back;
+  if (!pr) return `${back}<div class="loading sm">Cargando perfil…</div>`;
+  if (pr.err) return `${back}<section class="card slock">${I("warn", 28, 1.8)}<b>No se pudo abrir el perfil</b><small>${esc(pr.err)}</small></section>`;
+  const fdoc = friendDoc(pr), first = esc(pr.n.split(" ")[0]);
+  if (SOC.vp && pr.can) {
+    const p = withDoc(fdoc, () => projOf(SOC.vp));
+    if (p) {
+      RO = { u, doc: fdoc };
+      return `<a class="sback" href="#u/${esc(u)}">${I("left", 18, 2)} ${pr.self ? "Mi perfil" : esc(pr.n)}</a>${withDoc(fdoc, () => roProj(p, pr))}`;
+    }
+  }
+  const s = pr.st;
+  const head = `<section class="card uprof">${sav(pr, " big")}<div class="upi"><h2>${esc(pr.n)}</h2>${pr.c ? `<small>${esc(pr.c)}</small>` : ""}
+    <div class="ucnt"><span><b>${pr.npub}</b> ${pr.npub === 1 ? "planificación" : "planificaciones"}</span><span><b>${pr.nfr}</b> ${pr.nfr === 1 ? "seguidor" : "seguidores"}</span><span><b>${pr.nfg}</b> ${pr.nfg === 1 ? "seguido" : "seguidos"}</span></div>
+    ${pr.self ? `<p class="hint">Así ven tu perfil los demás.</p>` : `<div class="ubtn">${followBtn(pr)}${s.fr ? `<span class="tsig">Te sigue</span>` : ""}</div>`}</div></section>`;
+  let body;
+  if (!pr.can) {
+    body = `<section class="card slock">${I("lock", 30, 1.8)}<b>Esta cuenta es privada</b><small>${stU(u).ro ? `Ya le mandaste la solicitud a ${first}. Cuando la acepte, vas a ver sus planificaciones públicas.` : `Seguí a ${first} para ver sus planificaciones públicas.`}</small></section>`;
+  } else {
+    RO = { u, doc: fdoc };
+    const P = withDoc(fdoc, () => projs());
+    body = `<div class="sec"><h2>Planificaciones públicas</h2></div>${P.length ? `<div class="pcards ro">${withDoc(fdoc, () => P.map(projCard).join(""))}</div>`
+      : `<section class="card slock">${I("cal", 28, 1.8)}<small>${pr.self ? `No tenés planificaciones públicas. Elegí cuáles mostrar en <a href="#companeros">Compañeros</a>.` : `${first} todavía no tiene planificaciones públicas.`}</small></section>`}`;
+  }
+  return back + head + body;
+}
+// Planificación ajena: lo mismo que ve el dueño, sin poder cambiar nada.
+function roProj(p, who) {
+  const s = pStats(p), ex = s.ex, d = ex ? dias(ex.e.f) : null, h = hoyS(), lv = s.lv;
+  const tday = s.days.find((x) => x.e.f === h);
+  const cd = !ex ? `<div class="bigcd none"><b>?</b><span>Sin fecha de examen</span></div>`
+    : d < 0 ? `<div class="bigcd"><b>${I("check", 40, 2)}</b><span>El ${esc(kl(p))} fue el ${esc(fdate(ex.e.f))}</span></div>`
+      : `<div class="bigcd${d <= 3 ? " hot" : ""}"><b>${d}</b><span>${d === 0 ? `¡Hoy es el ${esc(kl(p))}!` : `día${d === 1 ? "" : "s"} para el ${esc(kl(p))}`}</span><small>${esc(flarga(ex.e.f))}</small></div>`;
+  const tiles = ["es", "pr", "tp", "re", "ev", "de"].map((k) => `<div class="ptile" style="--c:${DT[k].c}"><b>${s.rem[k] || 0}</b><span>${DT[k].n}</span><small>${s.tot[k] ? `de ${s.tot[k]} en total` : "sin pintar"}</small></div>`).join("");
+  const hero = `<section class="card phero" style="--pc:${pcol(p)}"><div class="phtop">${pbadge(p, " lg")}<div class="pht"><h2>${esc(p.n)}</h2><small>${esc(who.n)} · ${esc(p.k)}${tday ? ` · Hoy le toca: <b style="color:${DT[tday.e.k].c}">${DT[tday.e.k].n.toLowerCase()}</b>` : ""}</small></div></div>
+  <div class="phgrid">${cd}<div class="phr">
+    <div class="plv"><span class="lvb"><small>Nivel</small><b>${lv.l}</b></span><span class="lvt"><b>${esc(lv.n)}</b>${bar(lv.p)}<small>${lv.xp} XP</small></span></div>
+    <div class="pprog"><div class="pph"><span>Preparación</span><b>${Math.round(s.prep * 100)}%</b></div>${bar(s.prep)}<small>${s.tm.length ? `${s.sb} de ${s.tm.length * 4} etapas del temario` : "Sin temario cargado"}</small></div>
+    <div class="pprog"><div class="pph"><span>Tareas hechas</span><b>${s.td}/${s.tt}</b></div>${bar(s.tt ? s.td / s.tt : 0)}</div></div></div>
+  <div class="ptl">Días que le quedan${ex && d >= 0 ? " hasta el " + esc(kl(p)) : ""}</div><div class="ptiles">${tiles}</div></section>`;
+  return `<div class="ro">${hero}<div class="plg"><div class="a-cal">${calCard(p)}</div><div class="a-cards">${temario(p)}</div><div class="a-next">${roMonth(p)}</div></div></div>`;
+}
+const roTasks = (x) => {
+  const ts = x.e.ts || [];
+  return (ts.length ? `<ul class="rotk">${ts.map((t) => `<li class="${t.ok ? "ok" : ""}"><span class="bx">${t.ok ? CK : ""}</span>${esc(t.x)}</li>`).join("")}</ul>` : `<p class="hint">${x.e.k === "de" ? "Día de descanso." : x.e.k === "ex" ? "Día del examen." : "Sin tareas cargadas."}</p>`)
+    + (x.e.nt ? `<p class="ront">${I("plan", 14, 2)} ${esc(x.e.nt)}</p>` : "");
+};
+// Día por día del mes que se está viendo, con tareas y notas.
+function roMonth(p) {
+  const L = pdAll().filter((x) => x.e.f.startsWith(PL.m) && (x.e.p === p.id || (!x.e.p && x.e.k === "de"))).sort((a, b) => a.e.f.localeCompare(b.e.f));
+  const [y, m] = PL.m.split("-").map(Number);
+  return `<div class="sec"><h2>Día por día · ${MES[m - 1]} ${y}</h2></div><section class="card rodays">${L.length ? L.map((x) => `<div class="rod${x.e.f === hoyS() ? " hoy" : ""}"><div class="rodh"><b>${esc(flarga(x.e.f))}</b>${dpill(x.e.k)}</div>${roTasks(x)}</div>`).join("") : `<p class="hint">No hay días planificados en este mes.</p>`}</section>`;
+}
+function roDay(f) {
+  const L = withDoc(RO.doc, () => pdAll().filter((x) => x.e.f === f && (!SOC.vp || x.e.p === SOC.vp || (!x.e.p && x.e.k === "de"))));
+  openSheet(`<h3>${esc(flarga(f))}</h3><div class="code">${esc(rel(f))}</div>${L.length ? L.map((x) => `<div class="rod"><div class="rodh">${dpill(x.e.k)}</div>${roTasks(x)}</div>`).join("") : `<p class="hint">Este día no tiene nada planificado.</p>`}
+  <div class="sbtn"><button class="btn" data-act="close">Cerrar</button></div>`);
+}
+// Clicks dentro de una planificación ajena: solo se puede mirar.
+function roAct(a, b) {
+  if (a === "pmon") {
+    const d = +b.dataset.d;
+    if (!d) PL.m = hoyS().slice(0, 7);
+    else { const [y, m] = PL.m.split("-").map(Number); PL.m = iso(new Date(y, m - 1 + d, 1)).slice(0, 7); }
+    render(true);
+  } else if (a === "pday") roDay(b.dataset.day);
+  else if (a === "psel") location.hash = `#u/${RO.u}/${b.dataset.p}`;
+}
+
+/* foto de perfil (cuadrada, chica, en JPEG) */
+function squareJpeg(file, S) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const s = Math.min(im.naturalWidth, im.naturalHeight), c = document.createElement("canvas");
+      c.width = c.height = S;
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, S, S);
+      g.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, S, S);
+      URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg", 0.85));
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("No se pudo leer esa imagen. Probá con otra.")); };
+    im.src = url;
+  });
+}
+function pickFoto() {
+  const i = document.createElement("input");
+  i.type = "file"; i.accept = "image/*";
+  i.onchange = async () => {
+    const f = i.files && i.files[0];
+    if (!f) return;
+    try {
+      const d = await squareJpeg(f, 320);
+      toast("Subiendo la foto…");
+      socSet(await sapi("POST", { op: "foto", d }));
+      toast("Foto de perfil actualizada");
+    } catch (e) { if (e.auth) { syncErr(e); return; } toast(e.message); }
+  };
+  i.click();
+}
+
+/* quién ve cada planificación pública (como compartir en Drive: por defecto todos los seguidores) */
+const hidOf = (p) => (p && Array.isArray(p.hid) ? p.hid : []);
+let WHO = null;
+function openWho(pid) { WHO = pid; drawWho(true); }
+function drawWho(first) {
+  const p = projOf(WHO), st = sh.scrollTop;
+  if (!p) { closeSheet(); return; }
+  const fr = SOC.d ? SOC.d.fr : [], hid = new Set(hidOf(p)), n = fr.filter((c) => !hid.has(c.u)).length;
+  openSheet(`<h3>Quién ve ${esc(p.n)}</h3><div class="code">${!p.pub ? "Está privada: no la ve nadie más" : hid.size ? `La ven ${n} de ${fr.length} seguidores` : "La ven todos tus seguidores"}</div>
+  ${!p.pub ? `<p class="lead">Primero hacela pública. Después podés ocultársela a los seguidores que quieras.</p>`
+    : fr.length ? `<p class="lead">Apagá a los seguidores a los que se la quieras ocultar. Los que sigan encendidos la van a seguir viendo. Si alguien empieza a seguirte después, la va a ver.</p>
+  <section class="set wholist">${fr.map((c) => { const on = !hid.has(c.u); return `<button class="ln" data-act="swhot" data-u="${esc(c.u)}" role="switch" aria-checked="${on}"><span class="spn">${sav(c)}<span>${esc(c.n)}<small>${on ? "La ve" : "Oculta para esta persona"}</small></span></span><i class="sw${on ? " on" : ""}"></i></button>`; }).join("")}</section>
+  ${hid.size ? `<button class="btn ghost full" data-act="swhoall">Mostrársela a todos otra vez</button>` : ""}`
+    : `<p class="lead">Todavía no te sigue nadie. Cuando tengas seguidores, acá vas a poder elegir a quién ocultársela.</p>`}
+  <div class="sbtn"><button class="btn" data-act="close">Listo</button></div>`);
+  if (!first) sh.scrollTop = st;
+}
+function setHid(pid, hid) {
+  const p = DOC.pp[pid];
+  if (!p) return;
+  const e = { ...p };
+  if (hid.length) e.hid = hid; else delete e.hid;
+  setColl([["pp", pid, e]], "", false);
+  drawWho();
+}
+
+const VIEWS = { inicio: [vInicio, "home", "Inicio"], plan: [vPlan, "plan", "Mi carrera"], agenda: [vAgenda, "cal", "Próximos"], companeros: [vCompaneros, "users", "Compañeros"], perfil: [vPerfil, "user", "Perfil"] };
+const SUB = { ingles: [vIngles, "plan"], optativas: [vOpt, "plan"], estadisticas: [vStats, "inicio"], importar: [vImport, "perfil"], compartir: [vShare, "inicio"], usuario: [vUsuario, "companeros"] };
+const WIDE = new Set(["inicio", "plan", "ingles", "optativas", "agenda", "companeros", "usuario"]);
 
 function render(keepFocus) {
   if (!USER || !PLAN) return;
@@ -1658,6 +1972,7 @@ function render(keepFocus) {
   const pos = fid && document.activeElement.selectionStart;
   const fn = VIEWS[view] ? VIEWS[view][0] : SUB[view][0];
   const vw = $("#view");
+  RO = null;
   // Al entrar a una pantalla: las tarjetas aparecen escalonadas y los números cuentan hasta su valor.
   // Si solo se actualizan los datos (sincronización, guardar), se redibuja sin repetir la animación.
   const anim = !keepFocus && view !== SHOWN, html = fn();
@@ -1695,7 +2010,20 @@ function countUp(root) {
 function route() {
   if (!USER || !PLAN) return;
   const h = location.hash.slice(1);
-  view = VIEWS[h] || SUB[h] ? h : "inicio";
+  closeNtf();
+  if (h.startsWith("seguir/")) {
+    const c = h.slice(7);
+    history.replaceState(null, "", "#companeros");
+    view = "companeros"; closeSheet(); SHOWN = null; render(); socJoin(c); return;
+  }
+  if (h.startsWith("u/")) {
+    const [, u, p] = h.split("/");
+    if (u !== SOC.vu) PL.m = hoyS().slice(0, 7);
+    SOC.vu = u || ""; SOC.vp = p || null; view = "usuario";
+    if (u) loadProf(u);
+  } else view = VIEWS[h] || SUB[h] ? h : "inicio";
+  if (view === "companeros" || view === "usuario") socLoad();
+  if (view === "companeros" && SHOWN !== "companeros") SOC.tab = "";
   if (view !== "importar" && IMP && IMP.st !== "busy") IMP = null;
   if (document.body.classList.contains("pdfv")) closePdf();
   closeSheet(); SHOWN = null; render(); window.scrollTo(0, 0);
@@ -1739,6 +2067,7 @@ function renderAuth() {
     ${up ? "" : `<button class="link" data-act="amode" data-m="forgot">¿Olvidaste tu contraseña?</button>`}`;
   }
   $("#view").innerHTML = `<div class="auth"><div class="brand"><img src="/icons/icon-192.png" alt="Logo"><h1>Mi Plan de Estudios</h1><p>Ingeniería Industrial · UNCuyo</p></div>${scene()}
+  ${pendInv() ? `<section class="card invban">${I("users", 22, 1.8)}<span><b>Te invitaron a seguir a un compañero</b>Ingresá o creá tu cuenta para aceptar la invitación.</span></section>` : ""}
   <section class="card authcard">${form}<div class="err" role="alert">${esc(AUTH.err)}</div>${AUTH.msg ? `<div class="ok">${esc(AUTH.msg)}</div>` : ""}</section>
   <p class="note">Tus notas quedan guardadas en tu cuenta y las ves en cualquier dispositivo.</p></div>`;
   $("#nav").innerHTML = "";
@@ -1792,7 +2121,7 @@ async function enter(fullName) {
   catch { showLoading("No se pudo cargar el plan. Revisá tu conexión y recargá."); return; }
   if (location.hash === "") history.replaceState(null, "", "#inicio");
   migratePx();
-  route(); setSync(hasPending() ? "pend" : "sync"); pull(); flush();
+  route(); setSync(hasPending() ? "pend" : "sync"); pull(); flush(); socEnter();
 }
 function showLoading(msg) {
   document.body.classList.remove("authed");
@@ -1826,13 +2155,13 @@ async function choosePlan(id) {
   const e = { ...DOC.perfil, plan: id, t: Date.now() };
   DOC.perfil = e; PENDING.perfil = e; saveLocal(); PICK = null;
   history.replaceState(null, "", "#inicio");
-  route(); toast(`Listo: ${PLAN.plan} cargado. Ya podés registrar tus notas.`); flush();
+  route(); toast(`Listo: ${PLAN.plan} cargado. Ya podés registrar tus notas.`); flush(); socEnter();
 }
 
 /* ---------- hojas (edición, selector, perfil) ---------- */
 const ov = $("#ov"), sh = $("#sheet");
 function openSheet(html) { $("#toast").classList.remove("show"); sh.innerHTML = '<div class="grab"></div>' + html; ov.classList.add("open"); sh.scrollTop = 0; }
-function closeSheet() { ov.classList.remove("open"); E = null; EV = null; DY = null; PE = null; AU = null; RG = null; }
+function closeSheet() { ov.classList.remove("open"); E = null; EV = null; DY = null; PE = null; AU = null; RG = null; WHO = null; }
 function openEdit(c) {
   const t = stOf(c);
   E = { c, s: t.s, nota: t.nota ?? "", o: t.o || "", f: t.f || "", on: t.on || "" };
@@ -1922,9 +2251,30 @@ $("#undo").onclick = () => {
 
 /* ---------- eventos ---------- */
 document.addEventListener("click", async (e) => {
+  if (SOC.pn && !e.target.closest("#ntf, #bell")) closeNtf();
   const b = e.target.closest("[data-act]");
   if (!b) { if (e.target === ov) closeSheet(); return; }
   const a = b.dataset.act;
+  if (RO && b.closest(".ro")) { roAct(a, b); return; }
+  // compañeros
+  if (a === "bell") { if (SOC.pn) closeNtf(); else openNtf(); return; }
+  if (a === "sfollow") { sAct("seguir", b.dataset.u, "Solicitud enviada"); return; }
+  if (a === "scancel") { sAct("cancelar", b.dataset.u, "Solicitud cancelada"); return; }
+  if (a === "sunf") { askSoc("Dejar de seguir", `Vas a dejar de ver las planificaciones de <b>${esc(b.dataset.n)}</b>. Para volver a verlas tendrías que mandarle otra solicitud.`, "Dejar de seguir", "sunfok", b.dataset.u); return; }
+  if (a === "sunfok") { closeSheet(); sAct("dejar", b.dataset.u, "Dejaste de seguirlo"); return; }
+  if (a === "sacc") { sAct("aceptar", b.dataset.u, "Solicitud aceptada"); return; }
+  if (a === "srej") { sAct("rechazar", b.dataset.u, "Solicitud eliminada"); return; }
+  if (a === "srmask") { askSoc("Eliminar seguidor", `<b>${esc(b.dataset.n)}</b> va a dejar de ver tus planificaciones públicas. No le avisamos.`, "Eliminar", "srmok", b.dataset.u); return; }
+  if (a === "srmok") { closeSheet(); sAct("quitar", b.dataset.u, "Seguidor eliminado"); return; }
+  if (a === "stab") { e.preventDefault(); SOC.tab = b.dataset.t; if (view !== "companeros") location.hash = "#companeros"; else render(true); return; }
+  if (a === "spub") { const p = DOC.pp[b.dataset.p]; if (!p) return; const n = { ...p }; if (p.pub) delete n.pub; else n.pub = true; setColl([["pp", b.dataset.p, n]], n.pub ? `${p.n} ahora es pública` : `${p.n} ahora es privada`, false); return; }
+  if (a === "swho") { openWho(b.dataset.p); return; }
+  if (a === "swhot") { const h = hidOf(DOC.pp[WHO]), u = b.dataset.u; setHid(WHO, h.includes(u) ? h.filter((x) => x !== u) : h.concat(u)); return; }
+  if (a === "swhoall") { setHid(WHO, []); return; }
+  if (a === "sinvcopy") { navigator.clipboard.writeText(invLink()).then(() => toast("Link copiado. Pegalo donde quieras."), () => toast(invLink())); return; }
+  if (a === "sinvshare") { navigator.share({ title: "Mi Plan de Estudios", text: invText() }).catch(() => {}); return; }
+  if (a === "sfoto") { pickFoto(); return; }
+  if (a === "sfotodel") { sapi("POST", { op: "foto", del: true }).then((d) => { socSet(d); toast("Foto quitada"); }, (x) => toast(x.message)); return; }
   if (a === "go") { if (b.dataset.f) F.s = b.dataset.f; if (location.hash === "#" + b.dataset.v) render(); else location.hash = "#" + b.dataset.v; }
   else if (a === "filter") { F.s = b.dataset.f; render(); }
   else if (a === "otype") { OQ.t = b.dataset.t; render(); }
@@ -2072,7 +2422,8 @@ document.addEventListener("click", async (e) => {
   else if (a === "confplan") { if (PICK) choosePlan(PICK); }
   else if (a === "logout") {
     try { await logout(); } catch { /* igual salimos */ }
-    USER = null; PLAN = null; AUTH.mode = "login"; AUTH.msg = "Cerraste sesión."; renderAuth();
+    USER = null; PLAN = null; AUTH.mode = "login"; AUTH.msg = "Cerraste sesión."; closeNtf();
+    Object.assign(SOC, { d: null, q: "", res: null, prof: {}, synced: false, tab: "" }); drawBell(); renderAuth();
   }
 });
 document.addEventListener("submit", async (e) => {
@@ -2099,6 +2450,7 @@ document.addEventListener("change", (e) => {
   if (e.target.id === "shname") { SH.name = e.target.checked; render(true); return; } if (e.target.id === "hfile") { const f = e.target.files && e.target.files[0]; e.target.value = ""; readHistoria(f); } });
 document.addEventListener("input", (e) => {
   if (e.target.id === "q") { F.q = e.target.value; render(true); }
+  else if (e.target.id === "sq") socSearch(e.target.value);
   else if (e.target.id === "oq") { OQ.q = e.target.value; render(true); }
   else if (e.target.id === "tgt") { SIM = e.target.value; $("#simr").textContent = simText(); }
   else if (e.target.id === "pen" && PE && !PE.abT) { const a = $("#pea"); if (a) a.value = initials(e.target.value); }
@@ -2106,7 +2458,8 @@ document.addEventListener("input", (e) => {
   else if (AU && e.target.id && e.target.id.startsWith("au")) { readAuto(); const el = $("#aprev"); if (el) el.innerHTML = autoPrev(); }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && document.body.classList.contains("pdfv")) closePdf();
+  if (e.key === "Escape" && SOC.pn) closeNtf();
+  else if (e.key === "Escape" && document.body.classList.contains("pdfv")) closePdf();
   else if (e.key === "Escape" && ov.classList.contains("open")) closeSheet();
   else if (e.key === "Enter" && e.target.matches && e.target.matches('[role="button"][data-act]')) e.target.click();
   else if (e.key === "Enter" && e.target.id === "tmx") { e.preventDefault(); const b = document.querySelector('[data-act="ptmadd"]'); if (b) b.click(); }
@@ -2116,8 +2469,9 @@ document.addEventListener("keydown", (e) => {
 addEventListener("hashchange", route);
 addEventListener("online", () => { flush(); pull(); });
 addEventListener("offline", () => setSync("off"));
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { flush(); pull(); } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { flush(); pull(); if (PLAN) socLoad(); } });
 setInterval(() => { if (USER && document.visibilityState === "visible" && !$("#ov").classList.contains("open")) pull(); }, 60000);
+setInterval(() => { if (USER && PLAN && document.visibilityState === "visible") socLoad(); }, 45000);
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; if (USER) render(true); });
 
 /* pintar días arrastrando el dedo o el mouse sobre el calendario */
@@ -2129,7 +2483,7 @@ function dragMark(c) {
   if (!DRAG.erase) c.style.setProperty("--pv", DT[PL.brush].c);
 }
 document.addEventListener("pointerdown", (e) => {
-  if (!PL.brush || e.button > 0) return;
+  if (!PL.brush || e.button > 0 || (e.target.closest && e.target.closest(".ro"))) return;
   const c = e.target.closest && e.target.closest(".pgrid [data-day]");
   if (!c) return;
   e.preventDefault();
@@ -2147,7 +2501,7 @@ document.addEventListener("pointercancel", dragEnd);
 
 /* arrastrar una tarea del calendario a otro día (con el mouse: arrastrar; en el celular: mantener apretada y arrastrar) */
 document.addEventListener("pointerdown", (e) => {
-  if (PL.brush || e.button > 0) return;
+  if (PL.brush || e.button > 0 || (e.target.closest && e.target.closest(".ro"))) return;
   const chip = e.target.closest && e.target.closest(".pgrid [data-tk]");
   if (!chip) return;
   TD = { id: chip.dataset.tk, ti: chip.dataset.ti, chip, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse", on: false };
@@ -2177,6 +2531,8 @@ document.addEventListener("pointerdown", (e) => { const el = e.target.closest("[
 addEventListener("scroll", () => { tip.style.opacity = 0; }, { passive: true });
 
 /* ---------- arranque ---------- */
+// Link de invitación: se guarda para seguir a esa persona apenas entre (aunque primero tenga que crear la cuenta).
+if (location.hash.startsWith("#seguir/")) { try { localStorage.setItem("miplan:inv", location.hash.slice(8)); } catch { /* sin almacenamiento */ } }
 async function start() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 

@@ -78,6 +78,13 @@ function cleanPp(e) {
   if (!n) return null;
   const out = { n, ab: str(e.ab, 4).trim() || n.slice(0, 3).toUpperCase(), col: int(e.col, 0, 9, 0), k: PKINDS.has(e.k) ? e.k : "Final", t };
   if (typeof e.c === "string" && CODE.test(e.c)) out.c = e.c;
+  // Pública: la ven los seguidores (Compañeros).
+  if (e.pub === true) out.pub = true;
+  // Seguidores a los que se les oculta (por defecto la ven todos).
+  if (Array.isArray(e.hid)) {
+    const hid = [...new Set(e.hid.filter((x) => typeof x === "string" && /^[A-Za-z0-9-]{2,64}$/.test(x)))].slice(0, 500);
+    if (hid.length) out.hid = hid;
+  }
   const cr = Number(e.cr);
   if (Number.isFinite(cr) && cr > 0) out.cr = cr;
   if (Array.isArray(e.tm)) {

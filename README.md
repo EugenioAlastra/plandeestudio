@@ -31,13 +31,19 @@ de cada día. Muestra cuenta regresiva, días que quedan de cada tipo, preparaci
 Vista general con todas las materias en un mismo calendario (iniciales sobre el color del tipo de día) y vista de cada materia.
 Lógica en `src/planner.js`; se sincroniza en `pp` (materias) y `pd` (días) del documento del usuario.
 
+Compañeros: seguidores como en Instagram. Cada uno invita con su link (por WhatsApp): quien lo abre lo sigue directo.
+También se busca a cualquiera por nombre y se le manda una solicitud, que tiene que aceptar. Cada planificación es pública
+o privada; las públicas las ven todos los seguidores (calendario, temario, tareas y notas, solo lectura), salvo a los que
+el dueño se la oculte. La campanita (arriba a la derecha) avisa solicitudes, seguidores nuevos y solicitudes aceptadas.
+Foto de perfil opcional. Servidor en `netlify/functions/social.mjs` (`/api/social`, Netlify Blobs "social").
+
 Compartir: imágenes de avance, materia aprobada, logros y lo que falta (historia 9:16, cuadrada 1:1 y horizontal 16:9),
 sin marcas ni enlaces.
 
 Diseño adaptable: en el celular, barra inferior; en la computadora (desde 960 px), menú lateral y Inicio en dos columnas.
 
 Secciones: Inicio (un solo panel de avance, próximos, materias y optativas que podés cursar), Mi carrera (materias, inglés
-y optativas en pestañas), Próximos, Perfil y Estadísticas
+y optativas en pestañas), Próximos, Compañeros, Perfil y Estadísticas
 (promedio, simulador de promedio, distribución de notas, avance por año, horas y créditos).
 
 ## Cómo funciona
