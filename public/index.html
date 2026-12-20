@@ -577,7 +577,8 @@ body.rm *{transition-duration:0s!important}
 .ssol.hot{border-color:rgba(76,184,232,.5)}.ssn{min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:var(--red);color:#fff;font-size:12.5px;display:grid;place-items:center}
 .stabs{position:static;margin-top:16px;max-width:none!important}
 .cgrid{display:grid;gap:16px}
-.cgrid>div{display:grid;gap:16px;align-content:start;min-width:0}
+.cgrid>div{display:flex;flex-direction:column;gap:16px;min-width:0}
+.cgrid>div>*{flex:none;min-height:auto}
 .cgrid .sec{margin:6px 2px 0}
 .cgrid .ulist,.cgrid .glist{margin:0}
 .sback{display:inline-flex;align-items:center;gap:6px;color:var(--mute);text-decoration:none;font-size:14px;margin:4px 0 10px}.sback:hover{color:var(--ink)}
