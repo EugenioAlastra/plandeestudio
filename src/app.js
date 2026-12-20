@@ -2239,14 +2239,23 @@ function openWho(pid) { WHO = pid; drawWho(true); }
 function drawWho(first) {
   const p = projOf(WHO), st = sh.scrollTop;
   if (!p) { closeSheet(); return; }
-  const fr = SOC.d ? SOC.d.fr : [], hid = new Set(hidOf(p)), n = fr.filter((c) => !hid.has(c.u)).length;
-  openSheet(`<h3>Quién ve ${esc(p.n)}</h3><div class="code">${!p.pub ? "Está privada: no la ve nadie más" : hid.size ? `La ven ${n} de ${fr.length} seguidores` : "La ven todos tus seguidores"}</div>
-  ${!p.pub ? `<p class="lead">Primero hacela pública. Después podés ocultársela a los seguidores que quieras.</p>`
-    : fr.length ? `<p class="lead">Apagá a los seguidores a los que se la quieras ocultar. Los que sigan encendidos la van a seguir viendo. Si alguien empieza a seguirte después, la va a ver.</p>
-  <section class="set wholist">${fr.map((c) => { const on = !hid.has(c.u); return `<button class="ln" data-act="swhot" data-u="${esc(c.u)}" role="switch" aria-checked="${on}"><span class="spn">${sav(c)}<span>${esc(c.n)}<small>${on ? "La ve" : "Oculta para esta persona"}</small></span></span><i class="sw${on ? " on" : ""}"></i></button>`; }).join("")}</section>
-  ${hid.size ? `<button class="btn ghost full" data-act="swhoall">Mostrársela a todos otra vez</button>` : ""}`
-    : `<p class="lead">Todavía no te sigue nadie. Cuando tengas seguidores, acá vas a poder elegir a quién ocultársela.</p>`}
-  <div class="sbtn"><button class="btn" data-act="close">Listo</button></div>`);
+  const d = SOC.d, fr = d ? d.fr : [], hid = new Set(hidOf(p)), n = fr.filter((c) => !hid.has(c.u)).length;
+  const fgOnly = d ? d.fg.filter((c) => !fr.some((x) => x.u === c.u)) : [];
+  const status = !p.pub ? ["lock", "Privada", "Solo la ves vos. Activala para que la vean tus seguidores."]
+    : !fr.length ? ["eye", "Pública", "Cuando alguien te siga, la va a ver."]
+    : hid.size ? ["eye", n ? `La ve${n === 1 ? "" : "n"} ${n} de ${fr.length} seguidores` : "No la ve ningún seguidor", n ? `Oculta para ${hid.size}.` : "Sigue pública: la verán quienes te sigan de ahora en más."]
+    : ["eye", `La ven tus ${fr.length === 1 ? "" : fr.length + " "}seguidor${fr.length === 1 ? "" : "es"}`, "Podés ocultársela a quien quieras."];
+  const empty = `<div class="who0">${I("users", 30, 1.7)}<b>Todavía no te sigue nadie</b>
+    <p>${fgOnly.length ? `Vos seguís a ${fgOnly.length === 1 ? esc(fgOnly[0].n) : fgOnly.length + " personas"}, pero eso no alcanza: para ver tus planificaciones, ${fgOnly.length === 1 ? "esa persona tiene" : "tienen"} que seguirte a vos. ` : ""}Mandá tu link: quien lo abre te sigue directo y aparece acá.</p>
+    ${d && d.ri.length ? `<a class="whosol" href="#solicitudes">${I("user", 18, 2)}<span><b>${d.ri.length === 1 ? `${esc(d.ri[0].n)} quiere seguirte` : `${d.ri.length} personas quieren seguirte`}</b><small>Aceptá la solicitud para que te siga y vea tus planificaciones públicas.</small></span>${I("chev", 16, 2)}</a>` : ""}
+    <div class="who0b"><a class="btn sm wa" href="https://wa.me/?text=${encodeURIComponent(invText())}" target="_blank" rel="noopener">${I("wa", 16, 2)} Invitar por WhatsApp</a><button class="btn sm ghost" data-act="sinvcopy">${I("link", 16, 2)} Copiar link</button></div></div>`;
+  const list = `<div class="whoth"><b>Tus seguidores</b>${hid.size ? `<button data-act="swhoall">Mostrársela a todos</button>` : `<small>${fr.length}</small>`}</div>
+    <section class="set wholist">${fr.map((c) => { const on = !hid.has(c.u); return `<button class="ln" data-act="swhot" data-u="${esc(c.u)}" role="switch" aria-checked="${on}"><span class="spn">${sav(c)}<span>${esc(c.n)}<small class="${on ? "" : "off"}">${on ? "La ve" : "Oculta para esta persona"}</small></span></span><i class="sw${on ? " on" : ""}"></i></button>`; }).join("")}</section>
+    <p class="hint">Si alguien empieza a seguirte después, la va a ver (podés ocultársela acá).</p>`;
+  openSheet(`<div class="whoh">${pbadge(p, " lg")}<div><small>Quién la ve</small><h3>${esc(p.n)}</h3></div></div>
+  <button class="whopub${p.pub ? " on" : ""}" data-act="spub" data-p="${p.id}" role="switch" aria-checked="${!!p.pub}"><span class="whoi">${I(status[0], 20, 2)}</span><span class="spn"><b>${esc(status[1])}</b><small>${esc(status[2])}</small></span><i class="sw${p.pub ? " on" : ""}"></i></button>
+  ${p.pub ? (fr.length ? list : empty) : ""}
+  <div class="sbtn one"><button class="btn" data-act="close">Listo</button></div>`);
   if (!first) sh.scrollTop = st;
 }
 function setHid(pid, hid) {
@@ -2569,7 +2578,7 @@ document.addEventListener("click", async (e) => {
   if (a === "srmask") { askSoc("Eliminar seguidor", `<b>${esc(b.dataset.n)}</b> va a dejar de ver tus planificaciones públicas. No le avisamos.`, "Eliminar", "srmok", b.dataset.u); return; }
   if (a === "srmok") { closeSheet(); sAct("quitar", b.dataset.u, "Seguidor eliminado"); return; }
   if (a === "stab") { e.preventDefault(); SOC.tab = b.dataset.t; if (view !== "companeros") location.hash = "#companeros"; else render(true); return; }
-  if (a === "spub") { const p = DOC.pp[b.dataset.p]; if (!p) return; const n = { ...p }; if (p.pub) delete n.pub; else n.pub = true; setColl([["pp", b.dataset.p, n]], n.pub ? `${p.n} ahora es pública` : `${p.n} ahora es privada`, false); return; }
+  if (a === "spub") { const p = DOC.pp[b.dataset.p]; if (!p) return; const n = { ...p }; if (p.pub) delete n.pub; else n.pub = true; setColl([["pp", b.dataset.p, n]], n.pub ? `${p.n} ahora es pública` : `${p.n} ahora es privada`, false); if (WHO === b.dataset.p) drawWho(); return; }
   if (a === "swho") { openWho(b.dataset.p); return; }
   if (a === "cpmode") { const el = $("#cpf"); if (el) CP.f = el.value; CP.mode = b.dataset.m; drawCopy(); return; }
   if (a === "cpgo") { doCopy(); return; }
