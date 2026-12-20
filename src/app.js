@@ -1866,7 +1866,7 @@ function vCompaneros() {
   const me = d.me;
   const meCard = `<section class="card sme"><a class="uin" href="#u/${esc(me.u)}">${sav(me, " lg")}<span class="nm">${esc(me.n || nombre())}<small>Ver mi perfil como lo ven los demás</small></span></a>
   <div class="scnt"><button data-act="stab" data-t="fr"><b>${d.fr.length}</b><small>Seguidores</small></button><button data-act="stab" data-t="fg"><b>${d.fg.length}</b><small>Seguidos</small></button><a href="#u/${esc(me.u)}"><b>${npub}</b><small>Públicas</small></a></div></section>`;
-  const mine = `<div class="sec"><h2>Tus planificaciones</h2><small class="mute">${npub} de ${P.length} públicas</small></div><section class="card set spub">
+  const mine = `<div class="sec"><h2>Tus planificaciones</h2><small class="mute">${npub} de ${P.length} públicas</small></div><section class="card set pvis">
   ${P.length ? P.map((p) => { const [t1, t2] = whoTxt(p, d.fr.length); return `<div class="spr${p.pub ? "" : " priv"}"><button class="ln" data-act="spub" data-p="${p.id}" role="switch" aria-checked="${!!p.pub}"><span class="spn">${pbadge(p, " sm")}<span class="spt">${esc(p.n)}<small>${esc(t1)}${t2 ? ` · ${esc(t2)}` : ""}</small></span></span><i class="sw${p.pub ? " on" : ""}"></i></button>${p.pub ? `<button class="swho" data-act="swho" data-p="${p.id}">${I("users", 15, 2)}<span>Quién la ve</span>${I("chev", 14, 2)}</button>` : ""}</div>`; }).join("")
     : `<p class="hint">Todavía no tenés planificaciones. Creá una en <a href="#agenda">Próximos</a> y elegí acá si la querés mostrar.</p>`}
   <p class="hint">Tus seguidores ven las públicas completas: calendario, temario, tareas hechas y notas. Las privadas no las ve nadie más.</p></section>`;
@@ -2261,7 +2261,7 @@ function drawWho(first) {
     <section class="set wholist">${fr.map((c) => { const on = !hid.has(c.u); return `<button class="ln" data-act="swhot" data-u="${esc(c.u)}" role="switch" aria-checked="${on}"><span class="spn">${sav(c)}<span>${esc(c.n)}<small class="${on ? "" : "off"}">${on ? "La ve" : "Oculta para esta persona"}</small></span></span><i class="sw${on ? " on" : ""}"></i></button>`; }).join("")}</section>
     <p class="hint">Si alguien empieza a seguirte después, la va a ver (podés ocultársela acá).</p>`;
   openSheet(`<div class="whoh">${pbadge(p, " lg")}<div><small>Quién la ve</small><h3>${esc(p.n)}</h3></div></div>
-  <button class="whopub${p.pub ? " on" : ""}" data-act="spub" data-p="${p.id}" role="switch" aria-checked="${!!p.pub}"><span class="whoi">${I(status[0], 20, 2)}</span><span class="spn"><b>${esc(status[1])}</b><small>${esc(status[2])}</small></span><i class="sw${p.pub ? " on" : ""}"></i></button>
+  <button class="wvis${p.pub ? " on" : ""}" data-act="spub" data-p="${p.id}" role="switch" aria-checked="${!!p.pub}"><span class="whoi">${I(status[0], 20, 2)}</span><span class="spn"><b>${esc(status[1])}</b><small>${esc(status[2])}</small></span><i class="sw${p.pub ? " on" : ""}"></i></button>
   ${p.pub ? (fr.length ? list : empty) : ""}
   <div class="sbtn one"><button class="btn" data-act="close">Listo</button></div>`);
   if (!first) sh.scrollTop = st;
