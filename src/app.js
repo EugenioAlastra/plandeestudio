@@ -1867,7 +1867,7 @@ function vCompaneros() {
   const meCard = `<section class="card sme"><a class="uin" href="#u/${esc(me.u)}">${sav(me, " lg")}<span class="nm">${esc(me.n || nombre())}<small>Ver mi perfil como lo ven los demás</small></span></a>
   <div class="scnt"><button data-act="stab" data-t="fr"><b>${d.fr.length}</b><small>Seguidores</small></button><button data-act="stab" data-t="fg"><b>${d.fg.length}</b><small>Seguidos</small></button><a href="#u/${esc(me.u)}"><b>${npub}</b><small>Públicas</small></a></div></section>`;
   const mine = `<div class="sec"><h2>Tus planificaciones</h2><small class="mute">${npub} de ${P.length} públicas</small></div><section class="card set spub">
-  ${P.length ? P.map((p) => { const nh = hidOf(p).length; return `<div class="spr"><button class="ln" data-act="spub" data-p="${p.id}" role="switch" aria-checked="${!!p.pub}"><span class="spn">${pbadge(p, " sm")}<span>${esc(p.n)}<small>${p.pub ? (nh ? `Pública: oculta para ${nh} seguidor${nh > 1 ? "es" : ""}` : "Pública: la ven todos tus seguidores") : "Privada: solo la ves vos"}</small></span></span><i class="sw${p.pub ? " on" : ""}"></i></button>${p.pub ? `<button class="swho" data-act="swho" data-p="${p.id}">${I("users", 15, 2)} Elegir quién la ve</button>` : ""}</div>`; }).join("")
+  ${P.length ? P.map((p) => { const [t1, t2] = whoTxt(p, d.fr.length); return `<div class="spr${p.pub ? "" : " priv"}"><button class="ln" data-act="spub" data-p="${p.id}" role="switch" aria-checked="${!!p.pub}"><span class="spn">${pbadge(p, " sm")}<span class="spt">${esc(p.n)}<small>${esc(t1)}${t2 ? ` · ${esc(t2)}` : ""}</small></span></span><i class="sw${p.pub ? " on" : ""}"></i></button>${p.pub ? `<button class="swho" data-act="swho" data-p="${p.id}">${I("users", 15, 2)}<span>Quién la ve</span>${I("chev", 14, 2)}</button>` : ""}</div>`; }).join("")
     : `<p class="hint">Todavía no tenés planificaciones. Creá una en <a href="#agenda">Próximos</a> y elegí acá si la querés mostrar.</p>`}
   <p class="hint">Tus seguidores ven las públicas completas: calendario, temario, tareas hechas y notas. Las privadas no las ve nadie más.</p></section>`;
   const tabs = [["fg", "Seguidos", d.fg.length], ["fr", "Seguidores", d.fr.length]];
@@ -2236,6 +2236,14 @@ function pickFoto() {
 const hidOf = (p) => (p && Array.isArray(p.hid) ? p.hid : []);
 let WHO = null;
 function openWho(pid) { WHO = pid; drawWho(true); }
+// Estado de visibilidad de una planificación, en una línea.
+function whoTxt(p, nfr) {
+  const nh = hidOf(p).length, n = nfr - nh;
+  if (!p.pub) return ["Privada", "solo la ves vos"];
+  if (!nfr) return ["Pública", "todavía no tenés seguidores"];
+  if (nh) return ["Pública", n ? `la ve${n === 1 ? "" : "n"} ${n} de ${nfr}` : "no la ve ningún seguidor"];
+  return ["Pública", nfr === 1 ? "la ve tu seguidor" : `la ven tus ${nfr} seguidores`];
+}
 function drawWho(first) {
   const p = projOf(WHO), st = sh.scrollTop;
   if (!p) { closeSheet(); return; }
